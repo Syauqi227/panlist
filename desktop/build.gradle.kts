@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersion = "1.3.7"
+val appVersion = "1.3.8"
 val appBuild = (project.findProperty("app.build") as? String)?.toIntOrNull() ?: 1
 
 val generateBuildInfo = tasks.register("generateBuildInfo") {
@@ -88,14 +88,13 @@ compose.desktop {
     application {
         mainClass = "com.metrolist.desktop.MainKt"
         jvmArgs += listOf(
-            "-Xms64m",
+            "-Xms24m",
             "-Xmx256m",
             "-XX:+UseG1GC",
-            "-XX:+UnlockExperimentalVMOptions",
-            "-XX:G1PeriodicGCInterval=30000",
-            "-XX:MinHeapFreeRatio=10",
-            "-XX:MaxHeapFreeRatio=30",
-            "-XX:MaxMetaspaceSize=128m"
+            "-XX:MinHeapFreeRatio=5",
+            "-XX:MaxHeapFreeRatio=20",
+            "-XX:-ShrinkHeapInSteps",
+            "-XX:MaxMetaspaceSize=96m"
         )
 
         val jbrHome = project.findProperty("jbr.home") as? String

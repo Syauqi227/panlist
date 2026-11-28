@@ -264,7 +264,7 @@ fun main() {
         ImageLoader.Builder(PlatformContext.INSTANCE)
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(PlatformContext.INSTANCE, 0.10)
+                    .maxSizeBytes(16 * 1024 * 1024L)
                     .build()
             }
             .diskCache {
@@ -378,8 +378,12 @@ fun main() {
                     }
                 },
             ) {
-            LaunchedEffect(windowState.isMinimized) {
-                DesktopMemoryManager.onWindowStateChanged(windowState.isMinimized)
+            val isPlayerPlaying by player.isPlaying.collectAsState()
+            LaunchedEffect(windowState.isMinimized, isPlayerPlaying) {
+                DesktopMemoryManager.onIdleStateChanged(
+                    isMinimized = windowState.isMinimized,
+                    isPlaying = isPlayerPlaying,
+                )
             }
             var customTitleBar by remember { mutableStateOf<WindowDecorations.CustomTitleBar?>(null) }
             val themeBgAwtColor = remember { java.awt.Color(0x08, 0x09, 0x0A) }

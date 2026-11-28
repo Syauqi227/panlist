@@ -36,6 +36,14 @@ class DiscordIpcClient(
         private const val OP_CLOSE = 2
         private const val OP_PING = 3
         private const val OP_PONG = 4
+
+        private val PING_PACKET_BYTES: ByteArray = ByteBuffer.allocate(10)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(OP_PING)
+            .putInt(2)
+            .put('{'.code.toByte())
+            .put('}'.code.toByte())
+            .array()
     }
 
     @Volatile
@@ -53,6 +61,7 @@ class DiscordIpcClient(
     private var connectionLoopJob: Job? = null
     private var senderJob: Job? = null
     private val activitySignal = Channel<Unit>(Channel.CONFLATED)
+    private val wakeConnectionSignal = Channel<Unit>(Channel.CONFLATED)
 
     internal var pipePathsOverride: List<String>? = null
 
@@ -127,8 +136,12 @@ class DiscordIpcClient(
 
     fun setActivity(activity: DiscordActivityPayload?) {
         currentActivity = activity
-        if (!isConnected || !isRunning) return
-        activitySignal.trySend(Unit)
+        if (!isRunning) return
+        if (isConnected) {
+            activitySignal.trySend(Unit)
+        } else if (activity != null) {
+            wakeConnectionSignal.trySend(Unit)
+        }
     }
 
     fun clearActivity() {
@@ -153,18 +166,26 @@ class DiscordIpcClient(
         connectionLoopJob?.cancel()
         connectionLoopJob = scope.launch(Dispatchers.IO) {
             while (isActive && isRunning) {
+                val hasActivePresence = currentActivity != null
                 if (!isConnected) {
                     val connected = connectPipe()
                     if (connected && isRunning) {
                         currentActivity?.let { activitySignal.trySend(Unit) }
                     }
-                } else {
-                    // Cek keaktifan pipe jika Discord ditutup
+                } else if (hasActivePresence) {
+                    // Cek keaktifan pipe hanya saat kartu sedang aktif tampil di Discord
                     checkConnectionHealth()
                 }
 
-                // Polling interval: 2 detik saat belum terhubung, 3 detik saat terhubung
-                delay(if (isConnected) 3000L else 2000L)
+                val sleepMs = when {
+                    isConnected && hasActivePresence -> 15_000L
+                    isConnected && !hasActivePresence -> 60_000L
+                    !isConnected && hasActivePresence -> 5_000L
+                    else -> 30_000L
+                }
+                withTimeoutOrNull(sleepMs) {
+                    wakeConnectionSignal.receive()
+                }
             }
         }
     }
@@ -210,7 +231,7 @@ class DiscordIpcClient(
         if (!isConnected || !isRunning) return@withLock
 
         try {
-            writePacketInternal(currentPipe, OP_PING, "{}")
+            currentPipe.write(PING_PACKET_BYTES)
             val hasData = waitForData(currentPipe, 500L)
             if (hasData) {
                 readPacketInternal(currentPipe)

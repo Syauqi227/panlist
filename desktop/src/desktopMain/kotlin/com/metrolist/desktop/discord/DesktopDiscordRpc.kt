@@ -15,10 +15,12 @@ class DesktopDiscordRpc(
     private val playbackManager: DesktopPlaybackManager,
     initialClientId: String = DiscordIpcClient.DEFAULT_CLIENT_ID,
     initialEnabled: Boolean = true,
+    private val pausedClearDelayMs: Long = DEFAULT_PAUSED_CLEAR_DELAY_MS,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 ) {
     companion object {
         const val DEFAULT_ICON_URL = "https://raw.githubusercontent.com/Syauqi227/panlist/main/desktop/src/desktopMain/resources/icons/icon.png"
+        const val DEFAULT_PAUSED_CLEAR_DELAY_MS = 15_000L
 
         fun parseDurationText(durationText: String?): Long {
             if (durationText.isNullOrBlank()) return 0L
@@ -51,6 +53,13 @@ class DesktopDiscordRpc(
     val lastSentActivity: StateFlow<DiscordActivityPayload?> = _lastSentActivity.asStateFlow()
 
     private var syncJob: Job? = null
+    private var pauseClearJob: Job? = null
+
+    @Volatile
+    private var isPauseTimedOut: Boolean = false
+
+    @Volatile
+    private var pausedSongId: String? = null
 
     @Volatile
     private var lastSentStartTimestampMs: Long? = null
@@ -91,6 +100,7 @@ class DesktopDiscordRpc(
     fun stop() {
         _isEnabled.value = false
         syncJob?.cancel()
+        cancelPauseClearTimer()
         resetTracking()
         _lastSentActivity.value = null
         ipcClient.stop()
@@ -107,6 +117,13 @@ class DesktopDiscordRpc(
 
     fun setClientId(newId: String) {
         ipcClient.updateClientId(newId)
+    }
+
+    private fun cancelPauseClearTimer() {
+        pauseClearJob?.cancel()
+        pauseClearJob = null
+        isPauseTimedOut = false
+        pausedSongId = null
     }
 
     private fun resetTracking() {
@@ -248,10 +265,36 @@ class DesktopDiscordRpc(
         isBuffering: Boolean = false,
     ) {
         if (!_isEnabled.value || song == null) {
+            cancelPauseClearTimer()
             resetTracking()
             _lastSentActivity.value = null
             ipcClient.clearActivity()
             return
+        }
+
+        val isPausedState = !isPlaying && !isBuffering
+        if (!isPausedState) {
+            cancelPauseClearTimer()
+        } else {
+            if (pausedSongId != song.id) {
+                pauseClearJob?.cancel()
+                pauseClearJob = null
+                isPauseTimedOut = false
+                pausedSongId = song.id
+            }
+            if (isPauseTimedOut) {
+                resetTracking()
+                _lastSentActivity.value = null
+                ipcClient.clearActivity()
+                return
+            }
+            if (pausedClearDelayMs <= 0L) {
+                isPauseTimedOut = true
+                resetTracking()
+                _lastSentActivity.value = null
+                ipcClient.clearActivity()
+                return
+            }
         }
 
         val now = System.currentTimeMillis()
@@ -265,6 +308,7 @@ class DesktopDiscordRpc(
         )
 
         if (activity == null) {
+            cancelPauseClearTimer()
             resetTracking()
             _lastSentActivity.value = null
             ipcClient.clearActivity()
@@ -277,11 +321,25 @@ class DesktopDiscordRpc(
         _lastSentActivity.value = activity
 
         ipcClient.setActivity(activity)
+
+        if (isPausedState && pauseClearJob?.isActive != true) {
+            val targetSongId = song.id
+            pauseClearJob = scope.launch {
+                delay(pausedClearDelayMs)
+                if (isActive && _isEnabled.value && pausedSongId == targetSongId && !lastSentActivelyPlaying) {
+                    isPauseTimedOut = true
+                    resetTracking()
+                    _lastSentActivity.value = null
+                    ipcClient.clearActivity()
+                }
+            }
+        }
     }
 
     fun close() {
         _isEnabled.value = false
         syncJob?.cancel()
+        cancelPauseClearTimer()
         resetTracking()
         _lastSentActivity.value = null
         ipcClient.stopBlocking(timeoutMs = 800L)

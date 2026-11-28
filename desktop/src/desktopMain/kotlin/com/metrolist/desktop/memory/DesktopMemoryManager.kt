@@ -16,6 +16,9 @@ object DesktopMemoryManager {
     private val scope = CoroutineScope(Dispatchers.Default)
     private var idleTrimJob: Job? = null
 
+    @Volatile
+    private var currentlyMinimized: Boolean = false
+
     private interface Kernel32Api : StdCallLibrary {
         fun GetCurrentProcess(): Pointer
         fun SetProcessWorkingSetSize(
@@ -46,19 +49,40 @@ object DesktopMemoryManager {
     }
 
     fun onWindowStateChanged(isMinimized: Boolean) {
+        onIdleStateChanged(isMinimized = isMinimized, isPlaying = false)
+    }
+
+    fun onIdleStateChanged(isMinimized: Boolean, isPlaying: Boolean) {
+        currentlyMinimized = isMinimized
+        idleTrimJob?.cancel()
         if (isMinimized) {
-            idleTrimJob?.cancel()
-            performMemoryTrim(isDeep = true)
+            idleTrimJob = scope.launch {
+                // Tahap 1: Tunggu transisi AWT/Skia selesai minimize sebelum memangkas RAM
+                delay(1_500L)
+                performMemoryTrim(isDeep = true)
+
+                // Tahap 2: Jika tidak sedang memutar audio, pangkas sekali lagi setelah
+                // seluruh aktivitas background (seperti jeda 15 detik Discord RPC) tuntas, lalu diam penuh.
+                if (!isPlaying) {
+                    delay(18_500L)
+                    if (currentlyMinimized) {
+                        performMemoryTrim(isDeep = true)
+                    }
+                }
+            }
         }
     }
 
     fun onWindowFocusChanged(isFocused: Boolean) {
+        if (currentlyMinimized) return
         if (!isFocused) {
             idleTrimJob?.cancel()
             idleTrimJob = scope.launch {
                 // Jeda 30 detik saat jendela tidak fokus di background (misal sedang bermain game)
                 delay(30_000L)
-                performMemoryTrim(isDeep = true)
+                if (!currentlyMinimized) {
+                    performMemoryTrim(isDeep = false)
+                }
             }
         } else {
             idleTrimJob?.cancel()
@@ -67,13 +91,15 @@ object DesktopMemoryManager {
 
     fun performMemoryTrim(isDeep: Boolean = false) {
         try {
-            // 1. Bersihkan memory cache Coil (Disk Cache lokal tetap utuh dan siap pakai)
-            try {
-                SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache?.clear()
-            } catch (_: Throwable) {
+            // 1. Bersihkan memory cache Coil saat deep trim / minimize (Disk Cache lokal tetap utuh)
+            if (isDeep) {
+                try {
+                    SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache?.clear()
+                } catch (_: Throwable) {
+                }
             }
 
-            // 2. Beri sinyal GC untuk merapikan heap yang terlepas
+            // 2. Beri sinyal GC untuk mengembalikan heap kosong ke OS (-XX:-ShrinkHeapInSteps)
             System.gc()
 
             // 3. Perintahkan Windows Kernel untuk memangkas Working Set (melepas halaman RAM fisik pasif)

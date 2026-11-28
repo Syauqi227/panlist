@@ -211,34 +211,48 @@ fun PlayingEqualizerBars(
     barWidth: Dp = 2.dp,
     maxHeight: Dp = 16.dp,
 ) {
-    val transition = rememberInfiniteTransition()
+    val height1: Float
+    val height2: Float
+    val height3: Float
 
-    val height1 by transition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = if (isPlaying) 1.0f else 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        )
-    )
+    if (isPlaying) {
+        val transition = rememberInfiniteTransition()
 
-    val height2 by transition.animateFloat(
-        initialValue = 0.8f,
-        targetValue = if (isPlaying) 0.2f else 0.4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 350, delayMillis = 100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+        val h1Anim by transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
         )
-    )
 
-    val height3 by transition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = if (isPlaying) 0.9f else 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 480, delayMillis = 180, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+        val h2Anim by transition.animateFloat(
+            initialValue = 0.8f,
+            targetValue = 0.2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 350, delayMillis = 100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
         )
-    )
+
+        val h3Anim by transition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 0.9f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480, delayMillis = 180, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
+        )
+
+        height1 = h1Anim
+        height2 = h2Anim
+        height3 = h3Anim
+    } else {
+        height1 = 0f
+        height2 = 0f
+        height3 = 0f
+    }
 
     val density = LocalDensity.current
     val spacingPx = with(density) { 2.dp.toPx() }

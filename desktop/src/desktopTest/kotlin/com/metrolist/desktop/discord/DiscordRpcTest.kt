@@ -448,4 +448,64 @@ class DiscordRpcTest {
             serverThread.join(1000)
         }
     }
+
+    @Test
+    fun testPausedActivityAutoClearsAfterTimeoutAndRestoresOnResume() = runBlocking {
+        val player = VlcAudioPlayer().apply {
+            suppressNativeCallsForTest = true
+            testIsAvailableOverride = true
+        }
+        val repo = DesktopMusicRepository()
+        val store = LastPlaybackStore(tempFolder.newFolder("rpc_pause_timeout_store"))
+        val manager = DesktopPlaybackManager(
+            player = player,
+            repository = repo,
+            lastPlaybackStore = store,
+            streamUrlResolver = { id -> "https://example.test/$id" },
+            retryDelayProvider = { 20L },
+            debounceDelayMs = 0L,
+        )
+        val rpc = DesktopDiscordRpc(
+            player = player,
+            playbackManager = manager,
+            initialEnabled = true,
+            pausedClearDelayMs = 120L,
+        )
+
+        try {
+            val song = DesktopSong("timeout_song", "Those Eyes", "New West", "3:40")
+            manager.playSong(song, listOf(song))
+            waitUntil { player.hasPlayableMedia.value }
+            player.handleVlcPlaying()
+            player.handleVlcLengthChanged(220_000L)
+            player.handleVlcTimeChanged(75_000L)
+
+            waitUntil { rpc.lastSentActivity.value?.startTimestamp != null }
+
+            // 1. Saat baru di-pause, tampilkan status '(Paused)' terlebih dahulu
+            manager.pause()
+            waitUntil { rpc.lastSentActivity.value?.smallText == "Paused" }
+            assertTrue(rpc.lastSentActivity.value!!.state!!.contains("Paused"))
+
+            // 2. Setelah melewati batas waktu pause, kartu otomatis dihapus (SET_ACTIVITY null)
+            // agar timer created_at di Discord berhenti total
+            waitUntil(timeoutMs = 2000L) { rpc.lastSentActivity.value == null }
+
+            // 3. Jika terjadi update posisi (misal seek saat masih pause), kartu tetap tersembunyi
+            manager.seekTo(90_000L)
+            delay(80)
+            assertNull("Paused timeout must stay cleared until resumed", rpc.lastSentActivity.value)
+
+            // 4. Saat di-Play kembali, kartu muncul lagi mengikuti posisi terbaru (90 detik)
+            manager.resume()
+            player.handleVlcPlaying()
+            waitUntil { rpc.lastSentActivity.value?.startTimestamp != null }
+            val resumedStart = rpc.lastSentActivity.value!!.startTimestamp!!
+            val elapsedMs = System.currentTimeMillis() - resumedStart
+            assertTrue("Resumed Discord timer must match 90s position (got ${elapsedMs}ms)", kotlin.math.abs(elapsedMs - 90_000L) < 2500L)
+        } finally {
+            rpc.close()
+            player.release()
+        }
+    }
 }
