@@ -3,6 +3,9 @@ package com.metrolist.desktop.player
 import com.metrolist.desktop.cast.GoogleCastManager
 import com.metrolist.desktop.model.DesktopPlaylist
 import com.metrolist.desktop.model.DesktopSong
+import com.metrolist.desktop.recap.ListeningHistoryStore
+import com.metrolist.desktop.recap.ListeningPlayEvent
+import com.metrolist.desktop.recap.ListeningSessionTracker
 import com.metrolist.desktop.repository.DesktopMusicRepository
 import com.metrolist.desktop.repository.LastPlaybackStore
 import kotlinx.coroutines.CancellationException
@@ -35,6 +38,7 @@ class DesktopPlaybackManager(
     private val streamUrlResolver: suspend (String) -> String? = { videoId -> repository.resolveStreamUrl(videoId) },
     private val retryDelayProvider: (attempt: Int) -> Long = { attempt -> (attempt * 1500L).coerceAtMost(4000L) },
     private val debounceDelayMs: Long = 200L,
+    val listeningHistoryStore: ListeningHistoryStore = ListeningHistoryStore(),
 ) {
     private var hasLoadedMediaInSession: Boolean = false
     private var loadedSongId: String? = null
@@ -88,8 +92,26 @@ class DesktopPlaybackManager(
     private var lastFinishedTime: Long = 0L
     private val stateLock = Any()
     private var playbackGeneration: Long = 0L
+    private val sessionTracker = ListeningSessionTracker(listeningHistoryStore, scope)
+
+    @Volatile
+    var onBeforePlaybackStart: (() -> Unit)? = null
 
     init {
+        scope.launch {
+            combine(player.isPlaying, isBuffering) { playing, buffering ->
+                playing to buffering
+            }.collect { (playing, buffering) ->
+                sessionTracker.onPlaybackStateChanged(isPlaying = playing, isBuffering = buffering)
+            }
+        }
+        scope.launch {
+            player.duration.collect { dur ->
+                if (dur > 0L) {
+                    sessionTracker.onDurationKnown(dur)
+                }
+            }
+        }
         player.onPlaybackFinished = {
             val token = player.currentSessionToken
             val songId = _currentSong.value?.id
@@ -420,6 +442,8 @@ class DesktopPlaybackManager(
         if (now - lastFinishedTime < 1500L) return
         lastFinishedTime = now
 
+        sessionTracker.onTrackFinished()
+
         when (_repeatMode.value) {
             RepeatMode.ONE -> {
                 _currentSong.value?.let { loadAndPlay(it, startPositionMs = 0L) }
@@ -458,6 +482,7 @@ class DesktopPlaybackManager(
     }
 
     private fun loadAndPlay(song: DesktopSong, startPositionMs: Long = 0L) = synchronized(stateLock) {
+        onBeforePlaybackStart?.invoke()
         val generation = ++playbackGeneration
         userPaused = false
         hasLoadedMediaInSession = false
@@ -472,6 +497,8 @@ class DesktopPlaybackManager(
         val targetStartPos = maxOf(startPositionMs, restoredPos).coerceAtLeast(0L)
         resumePositionMs = targetStartPos
         val expectedDurationMs = parseDurationTextToMs(song.durationText)
+
+        sessionTracker.onTrackSelected(song, expectedDurationMs, isCurrentlyActive = false)
 
         // Hentikan media sebelumnya dan perbarui metadata segera agar tidak pernah memutar lagu lama saat offline
         player.prepareForNewTrack(
@@ -745,6 +772,7 @@ class DesktopPlaybackManager(
             if (GoogleCastManager.isConnected.value) {
                 GoogleCastManager.resume()
             }
+            onBeforePlaybackStart?.invoke()
             if (!player.resumeIfLoaded()) {
                 val targetPos = maxOf(resumePositionMs, player.currentPosition.value)
                 loadAndPlay(song, startPositionMs = targetPos)
@@ -817,19 +845,17 @@ class DesktopPlaybackManager(
                 }
             }
         } catch (_: Throwable) {}
+        try {
+            sessionTracker.flushBlocking(timeoutMs = (timeoutMs / 2L).coerceAtLeast(100L))
+        } catch (_: Throwable) {}
     }
 
     fun clearStatusMessage() {
         _statusMessage.value = null
     }
 
-    private fun parseDurationTextToMs(durationText: String?): Long {
-        if (durationText.isNullOrBlank()) return 0L
-        val parts = durationText.trim().split(":").mapNotNull { it.toIntOrNull() }
-        return when (parts.size) {
-            2 -> (parts[0] * 60L + parts[1]) * 1000L
-            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
-            else -> 0L
-        }
-    }
+    fun getInProgressListeningEvent(): ListeningPlayEvent? = sessionTracker.snapshotInProgressEvent()
+
+    private fun parseDurationTextToMs(durationText: String?): Long =
+        SongPreviewManager.parseDurationTextToMs(durationText)
 }

@@ -49,11 +49,18 @@ import java.util.Base64
 import java.util.Properties
 import com.metrolist.desktop.ui.LrcParser
 import com.metrolist.desktop.betterlyrics.TTMLParser
+import com.metrolist.desktop.recap.ListeningHistoryStore
+import com.metrolist.desktop.recap.YearlyRecapAggregator
 import kotlinx.serialization.json.intOrNull
+import java.util.concurrent.ConcurrentHashMap
 class DesktopMusicRepository {
     val localStore: LocalPlaylistStore = LocalPlaylistStore()
     val recentSearchStore: RecentSearchStore = RecentSearchStore()
+    val listeningHistoryStore: ListeningHistoryStore = ListeningHistoryStore()
     val downloadManager: OfflineDownloadManager = OfflineDownloadManager()
+
+    private val artistPhotoCache = ConcurrentHashMap<String, String>()
+    private val songThumbCache = ConcurrentHashMap<String, String>()
 
 
     init {
@@ -581,6 +588,53 @@ class DesktopMusicRepository {
                 bio = "$primaryArtist adalah artis musik yang membawakan lagu ini.",
             )
         }.getOrNull()
+    }
+
+    suspend fun getArtistPhotoUrl(artistName: String): String? = withContext(Dispatchers.IO) {
+        if (artistName.isBlank()) return@withContext null
+        val primary = YearlyRecapAggregator.extractPrimaryArtist(artistName)
+        val cacheKey = primary.lowercase()
+        artistPhotoCache[cacheKey]?.let { return@withContext it }
+
+        runCatching {
+            val searchResult = YouTube.search(primary, YouTube.SearchFilter.FILTER_ARTIST).getOrNull()
+            val artistItem = searchResult?.items?.filterIsInstance<ArtistItem>()?.firstOrNull()
+            val rawThumb = artistItem?.thumbnail?.takeIf { it.isNotBlank() }
+                ?: artistItem?.id?.let { id ->
+                    YouTube.artist(id).getOrNull()?.artist?.thumbnail?.takeIf { it.isNotBlank() }
+                }
+            val resolved = upgradeThumbnailResolution(rawThumb)
+            if (!resolved.isNullOrBlank()) {
+                if (artistPhotoCache.size > 64) artistPhotoCache.clear()
+                artistPhotoCache[cacheKey] = resolved
+            }
+            resolved
+        }.getOrNull()
+    }
+
+    suspend fun getSongThumbnailUrl(title: String, artist: String): String? = withContext(Dispatchers.IO) {
+        if (title.isBlank()) return@withContext null
+        val primaryArtist = YearlyRecapAggregator.extractPrimaryArtist(artist)
+        val cacheKey = "${title.trim().lowercase()}|${primaryArtist.lowercase()}"
+        songThumbCache[cacheKey]?.let { return@withContext it }
+
+        runCatching {
+            val query = "$title $primaryArtist".trim()
+            val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+            val firstSong = result?.items?.filterIsInstance<SongItem>()?.firstOrNull()
+            val resolved = upgradeThumbnailResolution(firstSong?.thumbnail)
+            if (!resolved.isNullOrBlank()) {
+                if (songThumbCache.size > 64) songThumbCache.clear()
+                songThumbCache[cacheKey] = resolved
+            }
+            resolved
+        }.getOrNull()
+    }
+
+    private fun upgradeThumbnailResolution(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return url.replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
+            .replace(Regex("""=s\d+"""), "=s544")
     }
 
     private val titleCleanupPatterns = listOf(

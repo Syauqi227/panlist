@@ -1,14 +1,23 @@
 package com.metrolist.desktop.ui
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,6 +25,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -286,6 +298,67 @@ fun PlayingEqualizerBars(
             topLeft = Offset((barWidthPx + spacingPx) * 2, totalHeightPx - h3),
             size = Size(barWidthPx, h3),
             cornerRadius = cornerRadius
+        )
+    }
+}
+
+/**
+ * Exact-sized Linear square icon button with edge-to-edge full-box hover & press feedback.
+ * Avoids Material 3 IconButton's 48dp minimum touch target bloat and circular hover clipping.
+ */
+@Composable
+fun SquareActionButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    size: Dp = 32.dp,
+    iconSize: Dp = 16.dp,
+    iconTint: Color = DesktopColors.Mist,
+    hoverIconTint: Color = DesktopColors.Paper,
+    containerColor: Color = DesktopColors.Obsidian,
+    hoverContainerColor: Color = DesktopColors.Slate,
+    borderColor: Color = DesktopColors.Border,
+    hoverBorderColor: Color = DesktopColors.Smoke,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val bg = when {
+        isPressed -> hoverContainerColor.copy(alpha = 0.8f)
+        isHovered -> hoverContainerColor
+        else -> containerColor
+    }
+    val border = if (isHovered || isPressed) hoverBorderColor else borderColor
+    val tint = if (isHovered || isPressed) hoverIconTint else iconTint
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(DesktopRadii.Button)
+            .background(bg)
+            .then(
+                if (border != Color.Transparent) {
+                    Modifier.border(BorderStroke(1.dp, border), DesktopRadii.Button)
+                } else {
+                    Modifier
+                }
+            )
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .pointerHoverIcon(PointerIcon.Hand),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
         )
     }
 }

@@ -440,7 +440,7 @@ fun AddToPlaylistPanel(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Anda dapat terus menggulir dan memilih lagu lain di sebelah kanan. Tekan X untuk menutup.",
+                text = "Anda dapat terus menggulir dan memilih lagu lain di sebelah kiri. Tekan X untuk menutup.",
                 fontSize = 11.sp,
                 color = DesktopColors.Ash,
                 lineHeight = 15.sp,

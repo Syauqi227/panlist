@@ -91,7 +91,7 @@ fun BoxScope.UpdateToastOverlay(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = DesktopColors.PulseGreen,
+                                tint = DesktopColors.AcidLime,
                                 modifier = Modifier.size(20.dp),
                             )
                         }

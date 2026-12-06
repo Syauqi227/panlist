@@ -15,9 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,13 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.metrolist.desktop.model.DesktopSong
+import com.metrolist.desktop.player.PreviewState
 import com.metrolist.desktop.repository.DesktopMusicRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,8 +58,10 @@ fun SearchDropdownMenu(
     selectedIndex: Int,
     onItemsChanged: (List<DropdownItem>) -> Unit,
     onQuerySelected: (String) -> Unit,
-    onSongSelected: (DesktopSong, List<DesktopSong>) -> Unit,
+    onPreviewSong: (DesktopSong, List<DesktopSong>) -> Unit,
+    onPlayFullSong: (DesktopSong, List<DesktopSong>) -> Unit,
     onAddToPlaylist: (DesktopSong) -> Unit,
+    previewState: PreviewState = PreviewState(),
     currentSongId: String? = null,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
@@ -217,18 +225,30 @@ fun SearchDropdownMenu(
                         val songItem = item as DropdownItem.Song
                         val isCurrent = currentSongId != null && currentSongId == songItem.song.id
                         val isThisPlaying = isCurrent && isPlaying
+                        val isPreviewSong = previewState.song?.id == songItem.song.id && previewState.isActive
+                        val queueToUse = if (recentSongs.isNotEmpty()) recentSongs else quickPicks
                         SearchSongCard(
                             song = songItem.song,
                             isRecent = songItem.isRecent,
                             isSelected = (index == selectedIndex),
                             isCurrentSong = isCurrent,
                             isPlaying = isThisPlaying,
-                            onPlay = {
+                            isPreviewSong = isPreviewSong,
+                            isPreviewLoading = isPreviewSong && previewState.isLoading,
+                            isPreviewPlaying = isPreviewSong && previewState.isPlaying,
+                            previewProgress = if (isPreviewSong) previewState.progress else 0f,
+                            previewRemainingSeconds = if (isPreviewSong) previewState.remainingSeconds else 0,
+                            onPreview = {
                                 coroutineScope.launch {
                                     repository.recentSearchStore.addRecentSearch(songItem.song)
                                 }
-                                val queueToUse = if (recentSongs.isNotEmpty()) recentSongs else quickPicks
-                                onSongSelected(songItem.song, queueToUse)
+                                onPreviewSong(songItem.song, queueToUse)
+                            },
+                            onPlayFull = {
+                                coroutineScope.launch {
+                                    repository.recentSearchStore.addRecentSearch(songItem.song)
+                                }
+                                onPlayFullSong(songItem.song, queueToUse)
                             },
                             onRemove = {
                                 coroutineScope.launch {
@@ -296,17 +316,29 @@ fun SearchDropdownMenu(
                                 is DropdownItem.Song -> {
                                     val isCurrent = currentSongId != null && currentSongId == item.song.id
                                     val isThisPlaying = isCurrent && isPlaying
+                                    val isPreviewSong = previewState.song?.id == item.song.id && previewState.isActive
                                     SearchSongCard(
                                         song = item.song,
                                         isRecent = false,
                                         isSelected = (index == selectedIndex),
                                         isCurrentSong = isCurrent,
                                         isPlaying = isThisPlaying,
-                                        onPlay = {
+                                        isPreviewSong = isPreviewSong,
+                                        isPreviewLoading = isPreviewSong && previewState.isLoading,
+                                        isPreviewPlaying = isPreviewSong && previewState.isPlaying,
+                                        previewProgress = if (isPreviewSong) previewState.progress else 0f,
+                                        previewRemainingSeconds = if (isPreviewSong) previewState.remainingSeconds else 0,
+                                        onPreview = {
                                             coroutineScope.launch {
                                                 repository.recentSearchStore.addRecentSearch(item.song)
                                             }
-                                            onSongSelected(item.song, searchSongResults)
+                                            onPreviewSong(item.song, searchSongResults)
+                                        },
+                                        onPlayFull = {
+                                            coroutineScope.launch {
+                                                repository.recentSearchStore.addRecentSearch(item.song)
+                                            }
+                                            onPlayFullSong(item.song, searchSongResults)
                                         },
                                         onRemove = {},
                                         onAddToPlaylist = { onAddToPlaylist(item.song) },
@@ -392,116 +424,243 @@ private fun SearchSongCard(
     isSelected: Boolean,
     isCurrentSong: Boolean = false,
     isPlaying: Boolean = false,
-    onPlay: () -> Unit,
+    isPreviewSong: Boolean = false,
+    isPreviewLoading: Boolean = false,
+    isPreviewPlaying: Boolean = false,
+    previewProgress: Float = 0f,
+    previewRemainingSeconds: Int = 0,
+    onPreview: () -> Unit,
+    onPlayFull: () -> Unit,
     onRemove: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isHighlighted = isHovered || isSelected
+    val isHighlighted = isHovered || isSelected || isPreviewSong
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(if (isHighlighted) Color(0xFF282828) else Color.Transparent)
+            .background(
+                when {
+                    isPreviewSong -> Color(0xFF23252A)
+                    isHighlighted -> Color(0xFF282828)
+                    else -> Color.Transparent
+                }
+            )
             .hoverable(interactionSource)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onPreview)
+            .pointerHoverIcon(PointerIcon.Hand),
     ) {
-        // Thumbnail with Hover / Selection Play Button Overlay
-        Box(
+        Row(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF202020)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!song.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = song.thumbnailUrl,
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = DesktopColors.Fog,
-                    modifier = Modifier.size(20.dp),
-                )
+            // Thumbnail with Preview Play/Stop/Equalizer Overlay
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF202020)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!song.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = song.thumbnailUrl,
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.MusicNote,
+                        contentDescription = null,
+                        tint = DesktopColors.Fog,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                when {
+                    isPreviewLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = DesktopColors.AcidLime,
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    }
+                    isHovered || isSelected -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.58f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                contentDescription = if (isPreviewPlaying) "Hentikan Preview" else "Putar Preview",
+                                tint = if (isPreviewSong) DesktopColors.AcidLime else Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    isPreviewPlaying -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PlayingEqualizerBars(
+                                isPlaying = true,
+                                barColor = DesktopColors.AcidLime,
+                                maxHeight = 16.dp,
+                            )
+                        }
+                    }
+                    isCurrentSong && isPlaying -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.Pause,
+                                contentDescription = "Sedang diputar penuh",
+                                tint = DesktopColors.AcidLime,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
             }
 
-            // Dark Scrim + Play/Pause Icon Overlay on Hover or Keyboard Selection or when playing
-            if (isHighlighted || (isCurrentSong && isPlaying)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
+            Spacer(modifier = Modifier.width(10.dp))
+
+            // Title and Subtitle ("PREVIEW • 0:22 • Artist" or "Song • Artist")
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = song.title,
+                    color = when {
+                        isPreviewSong -> DesktopColors.AcidLime
+                        isCurrentSong -> DesktopColors.AcidLime
+                        isHighlighted -> Color.White
+                        else -> DesktopColors.Paper
+                    },
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        if (isCurrentSong && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isCurrentSong && isPlaying) "Jeda" else if (isCurrentSong) "Lanjutkan" else "Putar",
-                        tint = if (isCurrentSong) DesktopColors.AcidLime else Color.White,
-                        modifier = Modifier.size(22.dp),
+                    if (isPreviewSong) {
+                        val badgeLabel = if (isPreviewLoading) {
+                            "Memuat..."
+                        } else {
+                            "0:%02d".format(previewRemainingSeconds)
+                        }
+                        Text(
+                            text = badgeLabel,
+                            color = DesktopColors.AcidLime,
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Text(
+                        text = if (isPreviewSong) song.artist else "Song • ${song.artist}",
+                        color = if (isHighlighted) Color(0xFFCCCCCC) else DesktopColors.Fog,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Action Buttons on Far Right: Optional Full Play + Add/Remove
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isHighlighted) {
+                    SquareActionButton(
+                        onClick = onPlayFull,
+                        icon = Icons.Default.PlayCircleOutline,
+                        contentDescription = "Putar lagu penuh",
+                        size = 28.dp,
+                        iconSize = 16.dp,
+                        iconTint = DesktopColors.AcidLime,
+                        hoverIconTint = DesktopColors.AcidLime,
+                        containerColor = DesktopColors.Obsidian,
+                        hoverContainerColor = DesktopColors.Slate,
+                        borderColor = DesktopColors.Border,
+                        hoverBorderColor = DesktopColors.AcidLime.copy(alpha = 0.65f),
+                    )
+                }
+
+                if (isRecent) {
+                    SquareActionButton(
+                        onClick = onRemove,
+                        icon = Icons.Default.Close,
+                        contentDescription = "Hapus dari riwayat",
+                        size = 28.dp,
+                        iconSize = 15.dp,
+                        iconTint = if (isHighlighted) DesktopColors.Paper else DesktopColors.Fog,
+                        hoverIconTint = DesktopColors.Paper,
+                        containerColor = Color.Transparent,
+                        hoverContainerColor = DesktopColors.Slate,
+                        borderColor = Color.Transparent,
+                        hoverBorderColor = DesktopColors.Smoke,
+                    )
+                } else {
+                    SquareActionButton(
+                        onClick = onAddToPlaylist,
+                        icon = Icons.Default.Add,
+                        contentDescription = "Tambahkan ke playlist",
+                        size = 28.dp,
+                        iconSize = 16.dp,
+                        iconTint = if (isHighlighted) DesktopColors.Paper else DesktopColors.Fog,
+                        hoverIconTint = DesktopColors.Paper,
+                        containerColor = DesktopColors.Obsidian,
+                        hoverContainerColor = DesktopColors.Slate,
+                        borderColor = DesktopColors.Border,
+                        hoverBorderColor = DesktopColors.Smoke,
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
-
-        // Title and Subtitle ("Song • Artist")
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = song.title,
-                color = if (isCurrentSong) DesktopColors.AcidLime else if (isHighlighted) Color.White else DesktopColors.Paper,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Song • ${song.artist}",
-                color = if (isHighlighted) Color(0xFFCCCCCC) else DesktopColors.Fog,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        // Action Buttons on Far Right
-        if (isRecent) {
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(26.dp),
+        if (isPreviewPlaying) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(DesktopColors.Slate),
             ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Hapus dari riwayat",
-                    tint = if (isHighlighted) DesktopColors.Paper else DesktopColors.Fog,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        } else {
-            IconButton(
-                onClick = onAddToPlaylist,
-                modifier = Modifier.size(26.dp),
-            ) {
-                Icon(
-                    Icons.Default.Add,
-                    contentDescription = "Tambahkan ke playlist",
-                    tint = if (isHighlighted) DesktopColors.Paper else DesktopColors.Fog,
-                    modifier = Modifier.size(18.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(previewProgress)
+                        .background(DesktopColors.AcidLime),
                 )
             }
         }

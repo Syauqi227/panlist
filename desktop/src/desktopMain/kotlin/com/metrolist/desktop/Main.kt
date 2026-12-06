@@ -87,7 +87,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import com.metrolist.desktop.recap.RecapSchedule
+import com.metrolist.desktop.ui.YearlyRecapOverlay
+import java.time.LocalDate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -123,9 +127,12 @@ import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.time.LocalDateTime
+import androidx.compose.ui.text.font.FontFamily
 import com.metrolist.desktop.model.*
 import com.metrolist.desktop.player.DesktopPlaybackManager
+import com.metrolist.desktop.player.PreviewState
 import com.metrolist.desktop.player.RepeatMode
+import com.metrolist.desktop.player.SongPreviewManager
 import com.metrolist.desktop.player.VlcAudioPlayer
 import com.metrolist.desktop.repository.DesktopMusicRepository
 import com.metrolist.desktop.smtc.WindowsMediaControls
@@ -137,6 +144,7 @@ import com.metrolist.desktop.ui.DesktopRadii
 import com.metrolist.desktop.ui.DesktopTypography
 import com.metrolist.desktop.ui.PlayingEqualizerBars
 import com.metrolist.desktop.ui.PlaylistView
+import com.metrolist.desktop.ui.SquareActionButton
 import com.metrolist.desktop.ui.NowPlayingView
 import com.metrolist.desktop.ui.DesktopLyricsPageView
 import com.metrolist.desktop.ui.SyncedLyricsView
@@ -161,6 +169,7 @@ import com.jetbrains.WindowDecorations
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private val isJbrWindowDecorationsSupported: Boolean by lazy {
@@ -278,7 +287,12 @@ fun main() {
     application {
         val player = remember { VlcAudioPlayer() }
         val repository = remember { DesktopMusicRepository() }
-        val playbackManager = remember { DesktopPlaybackManager(player, repository) }
+        val playbackManager = remember { DesktopPlaybackManager(player, repository, listeningHistoryStore = repository.listeningHistoryStore) }
+        val previewManager = remember {
+            SongPreviewManager(repository = repository, playbackManager = playbackManager).also { manager ->
+                playbackManager.onBeforePlaybackStart = { manager.stopPreview() }
+            }
+        }
         val mediaControls = remember { WindowsMediaControls(player, playbackManager) }
         val discordRpc = remember {
             DesktopDiscordRpc(
@@ -291,6 +305,27 @@ fun main() {
         val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
 
         val playerProgress = remember { Animatable(0f) }
+        var showRecapOverlay by remember { mutableStateOf(false) }
+        var isRecapAvailable by remember { mutableStateOf(RecapSchedule.isRecapAvailable()) }
+        var recapKeyHandler by remember { mutableStateOf<(KeyEvent) -> Boolean>({ false }) }
+        LaunchedEffect(repository) {
+            delay(600L)
+            while (isActive) {
+                val today = LocalDate.now()
+                val available = RecapSchedule.isRecapAvailable(today)
+                isRecapAvailable = available
+                if (!available && showRecapOverlay) {
+                    showRecapOverlay = false
+                } else if (available && !showRecapOverlay) {
+                    val lastShown = repository.listeningHistoryStore.getLastAutoShownYear()
+                    if (RecapSchedule.shouldAutoShowRecap(today, lastShown)) {
+                        repository.listeningHistoryStore.markAutoShownYear(today.year)
+                        showRecapOverlay = true
+                    }
+                }
+                delay(60_000L)
+            }
+        }
         val springSpec = remember {
             spring<Float>(
                 dampingRatio = 0.85f,
@@ -302,6 +337,7 @@ fun main() {
         val performShutdownCleanup = {
             if (isClosing.compareAndSet(false, true)) {
                 try { playbackManager.savePlaybackPositionBlocking(250L) } catch (_: Throwable) {}
+                try { previewManager.releaseBlocking(350L) } catch (_: Throwable) {}
                 try { discordRpc.close() } catch (_: Throwable) {}
                 try { GoogleCastManager.disconnect(sendStop = true) } catch (_: Throwable) {}
                 try { player.releaseBlocking(500L) } catch (_: Throwable) {}
@@ -369,8 +405,13 @@ fun main() {
                 icon = painterResource("icons/icon.png"),
                 undecorated = false,
                 resizable = true,
+                onPreviewKeyEvent = { keyEvent ->
+                    showRecapOverlay && recapKeyHandler(keyEvent)
+                },
                 onKeyEvent = { keyEvent ->
-                    if (keyEvent.key == Key.Escape && keyEvent.type == KeyEventType.KeyUp && playerProgress.value > 0.05f) {
+                    if (showRecapOverlay && recapKeyHandler(keyEvent)) {
+                        true
+                    } else if (keyEvent.key == Key.Escape && keyEvent.type == KeyEventType.KeyUp && playerProgress.value > 0.05f) {
                         appScope.launch { playerProgress.animateTo(0f, springSpec) }
                         true
                     } else {
@@ -466,12 +507,24 @@ fun main() {
                     player = player,
                     repository = repository,
                     playbackManager = playbackManager,
+                    previewManager = previewManager,
                     discordRpc = discordRpc,
                     windowState = windowState,
                     isCurrentlyMaximized = isCurrentlyMaximized,
                     customTitleBar = customTitleBar,
                     playerProgress = playerProgress,
                     springSpec = springSpec,
+                    isRecapAvailable = isRecapAvailable,
+                    showRecapOverlay = showRecapOverlay,
+                    onOpenRecap = {
+                        if (isRecapAvailable) {
+                            previewManager.stopPreview()
+                            showRecapOverlay = true
+                        }
+                    },
+                    onCloseRecap = { showRecapOverlay = false },
+                    onRegisterRecapKeyHandler = { recapKeyHandler = it },
+                    onPreviewRecapKey = { keyEvent -> recapKeyHandler(keyEvent) },
                     onMinimize = triggerMinimize,
                     onToggleMaximize = triggerToggleMaximize,
                     onClose = onClose,
@@ -484,10 +537,10 @@ fun main() {
 exitProcess(0)
 }
 
-private sealed interface LeftSidePanel {
-    data class AddToPlaylist(val song: DesktopSong) : LeftSidePanel
-    data class AddSongToPlaylist(val playlist: DesktopPlaylist) : LeftSidePanel
-    data object ConnectDevice : LeftSidePanel
+private sealed interface RightSidePanel {
+    data class AddToPlaylist(val song: DesktopSong) : RightSidePanel
+    data class AddSongToPlaylist(val playlist: DesktopPlaylist) : RightSidePanel
+    data object ConnectDevice : RightSidePanel
 }
 
 private data class NavState(
@@ -502,12 +555,19 @@ fun FrameWindowScope.DesktopMainView(
     player: VlcAudioPlayer,
     repository: DesktopMusicRepository,
     playbackManager: DesktopPlaybackManager,
+    previewManager: SongPreviewManager,
     discordRpc: DesktopDiscordRpc? = null,
     windowState: WindowState,
     isCurrentlyMaximized: Boolean,
     customTitleBar: WindowDecorations.CustomTitleBar?,
     playerProgress: Animatable<Float, AnimationVector1D>,
     springSpec: AnimationSpec<Float>,
+    isRecapAvailable: Boolean = false,
+    showRecapOverlay: Boolean = false,
+    onOpenRecap: () -> Unit = {},
+    onCloseRecap: () -> Unit = {},
+    onRegisterRecapKeyHandler: ((KeyEvent) -> Boolean) -> Unit = {},
+    onPreviewRecapKey: (KeyEvent) -> Boolean = { false },
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
@@ -520,14 +580,15 @@ fun FrameWindowScope.DesktopMainView(
 
     val currentSong by playbackManager.currentSong.collectAsState()
     val isPlaying by playbackManager.player.isPlaying.collectAsState()
+    val previewState by previewManager.state.collectAsState()
     val scope = rememberCoroutineScope()
 
     val isResolving by playbackManager.isResolving.collectAsState()
     val isWaitingForNetwork by playbackManager.isWaitingForNetwork.collectAsState()
     val statusMessage by playbackManager.statusMessage.collectAsState()
 
-    var activeLeftPanel by remember { mutableStateOf<LeftSidePanel?>(null) }
-    var renderedLeftPanel by remember { mutableStateOf<LeftSidePanel?>(null) }
+    var activeRightPanel by remember { mutableStateOf<RightSidePanel?>(null) }
+    var renderedRightPanel by remember { mutableStateOf<RightSidePanel?>(null) }
     var localPlaylistsForPanel by remember { mutableStateOf<List<DesktopPlaylist>>(emptyList()) }
     var addToPlaylistFeedback by remember { mutableStateOf<String?>(null) }
     var playlistRefreshTick by remember { mutableIntStateOf(0) }
@@ -542,8 +603,8 @@ fun FrameWindowScope.DesktopMainView(
     var isCheckingForUpdate by remember { mutableStateOf(false) }
     val selectedDeviceId by DeviceDiscoveryService.selectedDeviceId.collectAsState()
 
-    if (activeLeftPanel != null) {
-        renderedLeftPanel = activeLeftPanel
+    if (activeRightPanel != null) {
+        renderedRightPanel = activeRightPanel
     }
 
     fun openAddToPlaylistPanel(song: DesktopSong) {
@@ -551,24 +612,24 @@ fun FrameWindowScope.DesktopMainView(
             scope.launch { playerProgress.animateTo(0f, springSpec) }
         }
         addToPlaylistFeedback = null
-        activeLeftPanel = LeftSidePanel.AddToPlaylist(song)
+        activeRightPanel = RightSidePanel.AddToPlaylist(song)
     }
 
     fun openAddSongToPlaylistPanel(playlist: DesktopPlaylist) {
         if (playerProgress.value > 0.05f) {
             scope.launch { playerProgress.animateTo(0f, springSpec) }
         }
-        activeLeftPanel = LeftSidePanel.AddSongToPlaylist(playlist)
+        activeRightPanel = RightSidePanel.AddSongToPlaylist(playlist)
     }
 
     fun openConnectPanel(toggleIfOpen: Boolean = false) {
-        if (toggleIfOpen && activeLeftPanel is LeftSidePanel.ConnectDevice) {
-            activeLeftPanel = null
+        if (toggleIfOpen && activeRightPanel is RightSidePanel.ConnectDevice) {
+            activeRightPanel = null
         } else {
             if (playerProgress.value > 0.05f) {
                 scope.launch { playerProgress.animateTo(0f, springSpec) }
             }
-            activeLeftPanel = LeftSidePanel.ConnectDevice
+            activeRightPanel = RightSidePanel.ConnectDevice
         }
     }
 
@@ -613,8 +674,8 @@ fun FrameWindowScope.DesktopMainView(
         }
     }
 
-    LaunchedEffect(activeLeftPanel, playlistRefreshTick) {
-        if (activeLeftPanel is LeftSidePanel.AddToPlaylist) {
+    LaunchedEffect(activeRightPanel, playlistRefreshTick) {
+        if (activeRightPanel is RightSidePanel.AddToPlaylist) {
             localPlaylistsForPanel = repository.getLocalPlaylists()
         }
     }
@@ -682,9 +743,11 @@ fun FrameWindowScope.DesktopMainView(
             .fillMaxSize()
             .background(DesktopColors.Background)
             .onPreviewKeyEvent {
-                if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
-                    if (activeLeftPanel is LeftSidePanel.ConnectDevice || activeLeftPanel is LeftSidePanel.AddSongToPlaylist) {
-                        activeLeftPanel = null
+                if (showRecapOverlay && onPreviewRecapKey(it)) {
+                    true
+                } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
+                    if (activeRightPanel is RightSidePanel.ConnectDevice || activeRightPanel is RightSidePanel.AddSongToPlaylist) {
+                        activeRightPanel = null
                         true
                     } else if (playerProgress.value > 0.05f) {
                         scope.launch { playerProgress.animateTo(0f, springSpec) }
@@ -695,12 +758,26 @@ fun FrameWindowScope.DesktopMainView(
                     } else false
                 } else false
             }
+            .onKeyEvent {
+                if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && activeRightPanel != null) {
+                    activeRightPanel = null
+                    true
+                } else false
+            }
     ) {
         val isCompactRail by remember { derivedStateOf { maxWidth < 900.dp } }
         val railWidth = if (isCompactRail) 72.dp else 84.dp
         val sidePanelWidth = (maxWidth * 0.30f).coerceIn(290.dp, 350.dp)
+        val recapBlurRadius by animateDpAsState(
+            targetValue = if (showRecapOverlay && isRecapAvailable) 22.dp else 0.dp,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        )
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .let { if (recapBlurRadius > 0.dp) it.blur(recapBlurRadius) else it }
+        ) {
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -740,12 +817,12 @@ fun FrameWindowScope.DesktopMainView(
                         activeSearchQuery = ""
                     },
                     repository = repository,
-                    onSongSelected = { song, queue ->
-                        if (currentSong?.id == song.id) {
-                            playbackManager.togglePlayPause()
-                        } else {
-                            playbackManager.playSong(song, queue)
-                        }
+                    previewState = previewState,
+                    onPreviewSong = { song, queue ->
+                        previewManager.togglePreview(song, queue)
+                    },
+                    onPlayFullSong = { song, queue ->
+                        previewManager.promoteToFullPlayback(song, queue)
                     },
                     onAddToPlaylist = { song ->
                         openAddToPlaylistPanel(song)
@@ -779,8 +856,8 @@ fun FrameWindowScope.DesktopMainView(
 
                         NavigationRailItem(
                             icon = { Icon(Icons.Default.Home, contentDescription = "Beranda") },
-                            label = { Text("Beranda", fontSize = 11.sp, fontWeight = if (nav.tab == 0 && !nav.isLyrics && playerProgress.value < 0.5f) FontWeight.Medium else FontWeight.Normal) },
-                            selected = nav.tab == 0 && !nav.isLyrics && playerProgress.value < 0.5f,
+                            label = { Text("Beranda", fontSize = 11.sp, fontWeight = if (nav.tab == 0 && !nav.isLyrics && playerProgress.value < 0.5f && !showRecapOverlay) FontWeight.Medium else FontWeight.Normal) },
+                            selected = nav.tab == 0 && !nav.isLyrics && playerProgress.value < 0.5f && !showRecapOverlay,
                             onClick = {
                                 if (playerProgress.value > 0.05f) {
                                     scope.launch { playerProgress.animateTo(0f, springSpec) }
@@ -799,8 +876,8 @@ fun FrameWindowScope.DesktopMainView(
                         Spacer(modifier = Modifier.height(4.dp))
                         NavigationRailItem(
                             icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Koleksi Playlist") },
-                            label = { Text("Playlist", fontSize = 11.sp, fontWeight = if (nav.tab == 1 && !nav.isLyrics && playerProgress.value < 0.5f) FontWeight.Medium else FontWeight.Normal) },
-                            selected = nav.tab == 1 && !nav.isLyrics && playerProgress.value < 0.5f,
+                            label = { Text("Playlist", fontSize = 11.sp, fontWeight = if (nav.tab == 1 && !nav.isLyrics && playerProgress.value < 0.5f && !showRecapOverlay) FontWeight.Medium else FontWeight.Normal) },
+                            selected = nav.tab == 1 && !nav.isLyrics && playerProgress.value < 0.5f && !showRecapOverlay,
                             onClick = {
                                 if (playerProgress.value > 0.05f) {
                                     scope.launch { playerProgress.animateTo(0f, springSpec) }
@@ -816,11 +893,31 @@ fun FrameWindowScope.DesktopMainView(
                             ),
                             modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                         )
+                        if (isRecapAvailable) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            NavigationRailItem(
+                                icon = { Icon(Icons.Default.AutoAwesome, contentDescription = "Echo Recap") },
+                                label = { Text("Recap", fontSize = 11.sp, fontWeight = if (showRecapOverlay) FontWeight.Medium else FontWeight.Normal) },
+                                selected = showRecapOverlay,
+                                onClick = {
+                                    activeRightPanel = null
+                                    onOpenRecap()
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = DesktopColors.Void,
+                                    unselectedIconColor = DesktopColors.Fog,
+                                    selectedTextColor = DesktopColors.Paper,
+                                    unselectedTextColor = DesktopColors.Fog,
+                                    indicatorColor = DesktopColors.AcidLime,
+                                ),
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                            )
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         NavigationRailItem(
                             icon = { Icon(Icons.Default.Settings, contentDescription = "Pengaturan") },
-                            label = { Text("Pengaturan", fontSize = 11.sp, fontWeight = if (nav.tab == 2 && !nav.isLyrics && playerProgress.value < 0.5f) FontWeight.Medium else FontWeight.Normal) },
-                            selected = nav.tab == 2 && !nav.isLyrics && playerProgress.value < 0.5f,
+                            label = { Text("Pengaturan", fontSize = 11.sp, fontWeight = if (nav.tab == 2 && !nav.isLyrics && playerProgress.value < 0.5f && !showRecapOverlay) FontWeight.Medium else FontWeight.Normal) },
+                            selected = nav.tab == 2 && !nav.isLyrics && playerProgress.value < 0.5f && !showRecapOverlay,
                             onClick = {
                                 if (playerProgress.value > 0.05f) {
                                     scope.launch { playerProgress.animateTo(0f, springSpec) }
@@ -883,78 +980,6 @@ fun FrameWindowScope.DesktopMainView(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    // Panel Samping Kiri (Non-Modal, memotong area konten utama di sebelah NavigationRail)
-                    AnimatedVisibility(
-                        visible = activeLeftPanel != null,
-                        enter = expandHorizontally(
-                            expandFrom = Alignment.Start,
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing)),
-                        exit = shrinkHorizontally(
-                            shrinkTowards = Alignment.Start,
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        ) + fadeOut(animationSpec = tween(durationMillis = 130, easing = FastOutLinearInEasing)),
-                    ) {
-                        Box(modifier = Modifier.padding(start = 8.dp).fillMaxHeight()) {
-                        when (val panel = renderedLeftPanel) {
-                            is LeftSidePanel.AddToPlaylist -> {
-                                AddToPlaylistPanel(
-                                    song = panel.song,
-                                    playlists = localPlaylistsForPanel,
-                                    feedbackMessage = addToPlaylistFeedback,
-                                    onClose = { activeLeftPanel = null },
-                                    onSelectPlaylist = { pl ->
-                                        scope.launch {
-                                            val alreadyExists = pl.songs.any { it.id == panel.song.id }
-                                            if (alreadyExists) {
-                                                addToPlaylistFeedback = "Sudah ada di '${pl.title}'"
-                                                toastMessage = "Lagu sudah ada di '${pl.title}'"
-                                            } else {
-                                                repository.addSongToLocalPlaylist(pl.id, panel.song)
-                                                localPlaylistsForPanel = repository.getLocalPlaylists()
-                                                playlistRefreshTick++
-                                                addToPlaylistFeedback = "Ditambahkan ke '${pl.title}'"
-                                                toastMessage = "Lagu ditambahkan ke '${pl.title}'"
-                                            }
-                                            // Panel Tambah ke Playlist tetap terbuka sampai user menekan X
-                                        }
-                                    },
-                                    onCreateNewPlaylistAndAdd = { title ->
-                                        scope.launch {
-                                            repository.createLocalPlaylist(title, initialSongs = listOf(panel.song))
-                                            localPlaylistsForPanel = repository.getLocalPlaylists()
-                                            playlistRefreshTick++
-                                            addToPlaylistFeedback = "Playlist '$title' dibuat & lagu ditambahkan"
-                                            toastMessage = "Playlist '$title' dibuat dan lagu ditambahkan!"
-                                            // Panel Tambah ke Playlist tetap terbuka sampai user menekan X
-                                        }
-                                    },
-                                    modifier = Modifier.width(sidePanelWidth),
-                                )
-                            }
-                            is LeftSidePanel.AddSongToPlaylist -> {
-                                AddSongDirectlyPanel(
-                                    playlist = panel.playlist,
-                                    repository = repository,
-                                    refreshTick = playlistRefreshTick,
-                                    onClose = { activeLeftPanel = null },
-                                    onSongAdded = {
-                                        playlistRefreshTick++
-                                    },
-                                    modifier = Modifier.width(sidePanelWidth),
-                                )
-                            }
-                            is LeftSidePanel.ConnectDevice -> {
-                                ConnectDeviceFlyout(
-                                    onClose = { activeLeftPanel = null },
-                                    modifier = Modifier.width(sidePanelWidth),
-                                )
-                            }
-                            null -> Unit
-                        }
-                        }
-                    }
-
                     Spacer(modifier = Modifier.width(8.dp))
 
                     // Konten Utama Tengah (Rounded Container Card - Linear 12px & Hairline Border)
@@ -970,11 +995,14 @@ fun FrameWindowScope.DesktopMainView(
                             0 -> HomeView(
                                 repository = repository,
                                 playbackManager = playbackManager,
+                                previewState = previewState,
                                 activeSearchQuery = activeSearchQuery,
                                 onClearSearch = {
                                     searchQuery = ""
                                     activeSearchQuery = ""
                                 },
+                                onPreviewSong = { song, list -> previewManager.togglePreview(song, list) },
+                                onPlayFullSong = { song, list -> previewManager.promoteToFullPlayback(song, list) },
                                 onSongSelected = { song, list -> playbackManager.playSong(song, list) },
                                 onAddToPlaylist = { openAddToPlaylistPanel(it) }
                             )
@@ -991,15 +1019,17 @@ fun FrameWindowScope.DesktopMainView(
                                 onAddSongDirectlyRequest = { openAddSongToPlaylistPanel(it) },
                                 onPlaylistMutated = { playlistRefreshTick++ },
                                 onPlaylistDeletedNotify = { deletedId ->
-                                    val currentPanel = activeLeftPanel
-                                    if (currentPanel is LeftSidePanel.AddSongToPlaylist && currentPanel.playlist.id == deletedId) {
-                                        activeLeftPanel = null
+                                    val currentPanel = activeRightPanel
+                                    if (currentPanel is RightSidePanel.AddSongToPlaylist && currentPanel.playlist.id == deletedId) {
+                                        activeRightPanel = null
                                     }
                                 }
                             )
                             2 -> SettingsView(
                                 player = player,
+                                repository = repository,
                                 discordRpc = discordRpc,
+                                onOpenRecap = if (isRecapAvailable) onOpenRecap else null,
                                 onToggleDiscordRpc = { enabled ->
                                     repository.setDiscordRpcEnabled(enabled)
                                 },
@@ -1053,45 +1083,141 @@ fun FrameWindowScope.DesktopMainView(
                             }
                         }
 
-                        // Status / Toast overlay
+                        // Status / Toast & Active Preview Overlay
                         val activeMessage = toastMessage ?: statusMessage
                         val isBusyNetwork = isResolving || isWaitingForNetwork
-                        if (activeMessage != null || isBusyNetwork) {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = DesktopColors.CardElevated),
-                                border = BorderStroke(1.dp, DesktopColors.Border),
-                                shape = RoundedCornerShape(12.dp),
+                        val hasPreviewBanner = previewState.song != null || previewState.errorMessage != null
+                        if (hasPreviewBanner || activeMessage != null || isBusyNetwork) {
+                            Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (isBusyNetwork) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = DesktopColors.Primary,
-                                            strokeWidth = 2.5.dp,
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                    } else {
-                                        Icon(
-                                            Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = DesktopColors.AcidLime,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                    }
-                                    Text(
-                                        text = activeMessage ?: "Menghubungkan ke YouTube Music...",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
+                                if (hasPreviewBanner) {
+                                    PreviewStatusCard(
+                                        previewState = previewState,
+                                        onPlayFull = { previewManager.promoteToFullPlayback() },
+                                        onAddToPlaylist = {
+                                            previewState.song?.let { openAddToPlaylistPanel(it) }
+                                        },
+                                        onStop = {
+                                            previewManager.stopPreview()
+                                            previewManager.clearError()
+                                        },
                                     )
                                 }
+
+                                if (activeMessage != null || isBusyNetwork) {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = DesktopColors.CardElevated),
+                                        border = BorderStroke(1.dp, DesktopColors.Border),
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (isBusyNetwork) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    color = DesktopColors.Primary,
+                                                    strokeWidth = 2.5.dp,
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                            } else {
+                                                Icon(
+                                                    Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = DesktopColors.AcidLime,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                            }
+                                            Text(
+                                                text = activeMessage ?: "Menghubungkan ke YouTube Music...",
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Panel Samping Kanan (Non-Modal: Tambah ke Playlist, Tambah Lagu, Connect ke TV)
+                    AnimatedVisibility(
+                        visible = activeRightPanel != null,
+                        enter = expandHorizontally(
+                            expandFrom = Alignment.End,
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing)),
+                        exit = shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        ) + fadeOut(animationSpec = tween(durationMillis = 130, easing = FastOutLinearInEasing)),
+                    ) {
+                        Box(modifier = Modifier.padding(start = 8.dp).fillMaxHeight()) {
+                            when (val panel = renderedRightPanel) {
+                                is RightSidePanel.AddToPlaylist -> {
+                                    AddToPlaylistPanel(
+                                        song = panel.song,
+                                        playlists = localPlaylistsForPanel,
+                                        feedbackMessage = addToPlaylistFeedback,
+                                        onClose = { activeRightPanel = null },
+                                        onSelectPlaylist = { pl ->
+                                            scope.launch {
+                                                val alreadyExists = pl.songs.any { it.id == panel.song.id }
+                                                if (alreadyExists) {
+                                                    addToPlaylistFeedback = "Sudah ada di '${pl.title}'"
+                                                    toastMessage = "Lagu sudah ada di '${pl.title}'"
+                                                } else {
+                                                    repository.addSongToLocalPlaylist(pl.id, panel.song)
+                                                    localPlaylistsForPanel = repository.getLocalPlaylists()
+                                                    playlistRefreshTick++
+                                                    addToPlaylistFeedback = "Ditambahkan ke '${pl.title}'"
+                                                    toastMessage = "Lagu ditambahkan ke '${pl.title}'"
+                                                }
+                                                // Panel Tambah ke Playlist tetap terbuka sampai user menekan X
+                                            }
+                                        },
+                                        onCreateNewPlaylistAndAdd = { title ->
+                                            scope.launch {
+                                                repository.createLocalPlaylist(title, initialSongs = listOf(panel.song))
+                                                localPlaylistsForPanel = repository.getLocalPlaylists()
+                                                playlistRefreshTick++
+                                                addToPlaylistFeedback = "Playlist '$title' dibuat & lagu ditambahkan"
+                                                toastMessage = "Playlist '$title' dibuat dan lagu ditambahkan!"
+                                                // Panel Tambah ke Playlist tetap terbuka sampai user menekan X
+                                            }
+                                        },
+                                        modifier = Modifier.width(sidePanelWidth),
+                                    )
+                                }
+                                is RightSidePanel.AddSongToPlaylist -> {
+                                    AddSongDirectlyPanel(
+                                        playlist = panel.playlist,
+                                        repository = repository,
+                                        previewState = previewState,
+                                        onPreviewSong = { song -> previewManager.togglePreview(song) },
+                                        refreshTick = playlistRefreshTick,
+                                        onClose = { activeRightPanel = null },
+                                        onSongAdded = {
+                                            playlistRefreshTick++
+                                        },
+                                        modifier = Modifier.width(sidePanelWidth),
+                                    )
+                                }
+                                is RightSidePanel.ConnectDevice -> {
+                                    ConnectDeviceFlyout(
+                                        onClose = { activeRightPanel = null },
+                                        modifier = Modifier.width(sidePanelWidth),
+                                    )
+                                }
+                                null -> Unit
                             }
                         }
                     }
@@ -1126,7 +1252,7 @@ fun FrameWindowScope.DesktopMainView(
                         navigateTo(nav.copy(isLyrics = true))
                     },
                     onAddToPlaylist = { openAddToPlaylistPanel(it) },
-                    isConnectFlyoutOpen = activeLeftPanel is LeftSidePanel.ConnectDevice,
+                    isConnectFlyoutOpen = activeRightPanel is RightSidePanel.ConnectDevice,
                     selectedDeviceId = selectedDeviceId,
                     onToggleConnectFlyout = { openConnectPanel(toggleIfOpen = true) },
                 )
@@ -1136,6 +1262,20 @@ fun FrameWindowScope.DesktopMainView(
             UpdateToastOverlay(
                 toast = updateToast,
                 onDismiss = { updateToast = null },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showRecapOverlay && isRecapAvailable,
+            enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            YearlyRecapOverlay(
+                repository = repository,
+                onClose = onCloseRecap,
+                onRegisterKeyHandler = onRegisterRecapKeyHandler,
+                playbackManager = playbackManager,
             )
         }
     }
@@ -1155,7 +1295,9 @@ private fun FrameWindowScope.DesktopTopBar(
     onSearchSubmit: () -> Unit,
     onClearSearch: () -> Unit,
     repository: DesktopMusicRepository,
-    onSongSelected: (DesktopSong, List<DesktopSong>) -> Unit,
+    previewState: PreviewState = PreviewState(),
+    onPreviewSong: (DesktopSong, List<DesktopSong>) -> Unit,
+    onPlayFullSong: (DesktopSong, List<DesktopSong>) -> Unit,
     onAddToPlaylist: (DesktopSong) -> Unit,
     currentSong: DesktopSong? = null,
     isPlaying: Boolean = false,
@@ -1340,9 +1482,7 @@ private fun FrameWindowScope.DesktopTopBar(
                                                                 }
                                                                 val dropdownSongs = currentDropdownItems.filterIsInstance<com.metrolist.desktop.ui.DropdownItem.Song>().map { it.song }
                                                                 val queueToPass = if (dropdownSongs.isNotEmpty()) dropdownSongs else listOf(item.song)
-                                                                onSongSelected(item.song, queueToPass)
-                                                                showDropdown = false
-                                                                selectedIndex = -1
+                                                                onPreviewSong(item.song, queueToPass)
                                                             }
                                                             is com.metrolist.desktop.ui.DropdownItem.Query -> {
                                                                 onSearchQueryChange(item.query)
@@ -1428,8 +1568,11 @@ private fun FrameWindowScope.DesktopTopBar(
                                     showDropdown = false
                                     selectedIndex = -1
                                 },
-                                onSongSelected = { song, queue ->
-                                    onSongSelected(song, queue)
+                                onPreviewSong = { song, queue ->
+                                    onPreviewSong(song, queue)
+                                },
+                                onPlayFullSong = { song, queue ->
+                                    onPlayFullSong(song, queue)
                                     showDropdown = false
                                     selectedIndex = -1
                                 },
@@ -1437,6 +1580,7 @@ private fun FrameWindowScope.DesktopTopBar(
                                     onAddToPlaylist(song)
                                     showDropdown = false
                                 },
+                                previewState = previewState,
                                 currentSongId = currentSong?.id,
                                 isPlaying = isPlaying,
                                 modifier = Modifier.width(searchWidth.coerceAtLeast(420.dp)),
@@ -1598,8 +1742,11 @@ private fun WindowControlButton(
 fun HomeView(
     repository: DesktopMusicRepository,
     playbackManager: DesktopPlaybackManager,
+    previewState: PreviewState = PreviewState(),
     activeSearchQuery: String,
     onClearSearch: () -> Unit,
+    onPreviewSong: (DesktopSong, List<DesktopSong>) -> Unit = { _, _ -> },
+    onPlayFullSong: (DesktopSong, List<DesktopSong>) -> Unit = { _, _ -> },
     onSongSelected: (DesktopSong, List<DesktopSong>) -> Unit,
     onAddToPlaylist: (DesktopSong) -> Unit,
 ) {
@@ -1696,7 +1843,11 @@ fun HomeView(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (searchResults.isNotEmpty()) "${searchResults.size} lagu ditemukan untuk \"$activeSearchQuery\"" else "Menampilkan pencarian untuk \"$activeSearchQuery\"",
+                        text = if (searchResults.isNotEmpty()) {
+                            "${searchResults.size} lagu ditemukan untuk \"$activeSearchQuery\""
+                        } else {
+                            "Menampilkan pencarian untuk \"$activeSearchQuery\""
+                        },
                         fontSize = 13.sp,
                         color = DesktopColors.TextSecondary,
                     )
@@ -1769,22 +1920,23 @@ fun HomeView(
                     items(items = searchResults, key = { it.id }, contentType = { "search_song" }) { song ->
                         val isThisSongCurrent = currentSong?.id == song.id
                         val isThisSongPlaying = isThisSongCurrent && isPlaying
+                        val isThisPreview = previewState.song?.id == song.id && previewState.isActive
                         val isDownloaded = downloadedIds.contains(song.id)
                         val isDownloading = downloadProgress.containsKey(song.id)
 
                         SongListItem(
                             song = song,
-                            onPlay = {
-                                if (isThisSongCurrent) {
-                                    playbackManager.togglePlayPause()
-                                } else {
-                                    onSongSelected(song, searchResults)
-                                }
-                            },
-                            onTogglePlayPause = { playbackManager.togglePlayPause() },
+                            onPlay = { onPreviewSong(song, searchResults) },
+                            onPlayFullSong = { onPlayFullSong(song, searchResults) },
                             onAddToPlaylist = { onAddToPlaylist(song) },
                             isCurrentSong = isThisSongCurrent,
                             isPlaying = isThisSongPlaying,
+                            isPreviewMode = true,
+                            isPreviewSong = isThisPreview,
+                            isPreviewLoading = isThisPreview && previewState.isLoading,
+                            isPreviewPlaying = isThisPreview && previewState.isPlaying,
+                            previewProgress = if (isThisPreview) previewState.progress else 0f,
+                            previewRemainingSeconds = if (isThisPreview) previewState.remainingSeconds else 0,
                             isDownloaded = isDownloaded,
                             isDownloading = isDownloading,
                             onToggleDownload = {
@@ -1998,9 +2150,16 @@ fun SongListItem(
     song: DesktopSong,
     onPlay: () -> Unit,
     onTogglePlayPause: (() -> Unit)? = null,
+    onPlayFullSong: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     isCurrentSong: Boolean = false,
     isPlaying: Boolean = false,
+    isPreviewMode: Boolean = false,
+    isPreviewSong: Boolean = false,
+    isPreviewLoading: Boolean = false,
+    isPreviewPlaying: Boolean = false,
+    previewProgress: Float = 0f,
+    previewRemainingSeconds: Int = 0,
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
@@ -2008,14 +2167,17 @@ fun SongListItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val borderColor = DesktopColors.Border
+    val borderColor = if (isPreviewSong) DesktopColors.AcidLime.copy(alpha = 0.65f) else DesktopColors.Border
     val cardColor = when {
+        isPreviewSong -> DesktopColors.Obsidian
         isCurrentSong -> DesktopColors.Obsidian
         isHovered -> DesktopColors.Slate.copy(alpha = 0.45f)
         else -> DesktopColors.Carbon
     }
     val handlePlayAction = {
-        if (isCurrentSong) {
+        if (isPreviewMode) {
+            onPlay()
+        } else if (isCurrentSong) {
             onTogglePlayPause?.invoke() ?: onPlay()
         } else {
             onPlay()
@@ -2032,128 +2194,436 @@ fun SongListItem(
             .clickable(interactionSource = interactionSource, indication = null) { handlePlayAction() }
             .pointerHoverIcon(PointerIcon.Hand),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Gambar Lagu / Thumbnail (50dp x 50dp) dengan overlay play saat di-hover
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(DesktopRadii.Badge),
-                contentAlignment = Alignment.Center,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!song.thumbnailUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = song.thumbnailUrl,
-                        contentDescription = song.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(DesktopColors.Obsidian),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(DesktopColors.Obsidian),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, tint = DesktopColors.Fog, modifier = Modifier.size(24.dp))
-                    }
-                }
-
-                // Saat di-hover: Muncul icon play (atau pause jika lagu sedang diputar)
-                if (isHovered) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (isCurrentSong && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isCurrentSong && isPlaying) "Jeda Lagu" else if (isCurrentSong) "Lanjutkan Lagu" else "Putar Lagu",
-                            tint = if (isCurrentSong) DesktopColors.AcidLime else Color.White,
-                            modifier = Modifier.size(26.dp),
+                // Gambar Lagu / Thumbnail (50dp x 50dp) dengan overlay preview/play
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(DesktopRadii.Badge),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!song.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = song.thumbnailUrl,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(DesktopColors.Obsidian),
                         )
-                    }
-                } else if (isCurrentSong) {
-                    // Ketika tidak di-hover dan lagu sedang aktif, tampilkan equalizer
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.6f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PlayingEqualizerBars(
-                            isPlaying = isPlaying,
-                            barColor = DesktopColors.AcidLime,
-                            maxHeight = 20.dp,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    fontWeight = if (isCurrentSong) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = 14.5.sp,
-                    color = if (isCurrentSong) DesktopColors.AcidLime else DesktopColors.Paper,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isDownloaded) {
+                    } else {
                         Box(
                             modifier = Modifier
-                                .clip(DesktopRadii.Badge)
-                                .background(DesktopColors.Slate.copy(alpha = 0.5f))
-                                .border(BorderStroke(1.dp, DesktopColors.Border), DesktopRadii.Badge)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .fillMaxSize()
+                                .background(DesktopColors.Obsidian),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text("OFFLINE", fontSize = 9.sp, color = DesktopColors.Mist, fontWeight = FontWeight.Medium)
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = DesktopColors.Fog, modifier = Modifier.size(24.dp))
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
                     }
+
+                    when {
+                        isPreviewLoading -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = DesktopColors.AcidLime,
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        }
+                        isHovered && isPreviewMode -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.58f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPreviewPlaying) "Hentikan Preview" else "Putar Preview",
+                                    tint = if (isPreviewSong) DesktopColors.AcidLime else Color.White,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                        isPreviewPlaying -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PlayingEqualizerBars(
+                                    isPlaying = true,
+                                    barColor = DesktopColors.AcidLime,
+                                    maxHeight = 20.dp,
+                                )
+                            }
+                        }
+                        isHovered -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isCurrentSong && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isCurrentSong && isPlaying) "Jeda Lagu" else if (isCurrentSong) "Lanjutkan Lagu" else "Putar Lagu",
+                                    tint = if (isCurrentSong) DesktopColors.AcidLime else Color.White,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                        isCurrentSong -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PlayingEqualizerBars(
+                                    isPlaying = isPlaying,
+                                    barColor = DesktopColors.AcidLime,
+                                    maxHeight = 20.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(16.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = song.artist,
-                        fontSize = 12.5.sp,
-                        color = DesktopColors.Fog,
+                        text = song.title,
+                        fontWeight = if (isPreviewSong || isCurrentSong) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 14.5.sp,
+                        color = if (isPreviewSong || isCurrentSong) DesktopColors.AcidLime else DesktopColors.Paper,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isPreviewSong) {
+                            Text(
+                                text = if (isPreviewLoading) "Memuat..." else "0:%02d".format(previewRemainingSeconds),
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = DesktopColors.AcidLime,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = " • ",
+                                fontSize = 11.5.sp,
+                                color = DesktopColors.Ash,
+                            )
+                        }
+                        if (isDownloaded) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(DesktopRadii.Badge)
+                                    .background(DesktopColors.Slate.copy(alpha = 0.5f))
+                                    .border(BorderStroke(1.dp, DesktopColors.Border), DesktopRadii.Badge)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("OFFLINE", fontSize = 9.sp, color = DesktopColors.Mist, fontWeight = FontWeight.Medium)
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = song.artist,
+                            fontSize = 12.5.sp,
+                            color = DesktopColors.Fog,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Text(
+                    text = song.durationText,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = DesktopColors.Fog,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+
+                if (onPlayFullSong != null || onAddToPlaylist != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onPlayFullSong != null) {
+                            PlayerTooltip(text = "Putar Lagu Penuh") {
+                                SquareActionButton(
+                                    onClick = onPlayFullSong,
+                                    icon = Icons.Default.PlayCircleOutline,
+                                    contentDescription = "Putar Lagu Penuh",
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    iconTint = if (isHovered || isPreviewSong) DesktopColors.AcidLime else DesktopColors.Fog,
+                                    hoverIconTint = DesktopColors.AcidLime,
+                                    borderColor = if (isPreviewSong) DesktopColors.AcidLime.copy(alpha = 0.5f) else DesktopColors.Border,
+                                    hoverBorderColor = DesktopColors.AcidLime.copy(alpha = 0.75f),
+                                )
+                            }
+                        }
+
+                        if (onAddToPlaylist != null) {
+                            PlayerTooltip(text = "Tambahkan ke Playlist") {
+                                SquareActionButton(
+                                    onClick = onAddToPlaylist,
+                                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = "Tambahkan ke Playlist",
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    iconTint = if (isHovered) DesktopColors.Paper else DesktopColors.Fog,
+                                    hoverIconTint = DesktopColors.Paper,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            Text(
-                text = song.durationText,
-                fontSize = 12.sp,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = DesktopColors.Fog,
-                modifier = Modifier.padding(horizontal = 14.dp),
-            )
-
-            // Tombol Tambah ke Playlist
-            if (onAddToPlaylist != null) {
-                IconButton(
-                    onClick = onAddToPlaylist,
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = DesktopColors.Obsidian),
+            if (isPreviewPlaying) {
+                Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(DesktopRadii.Button)
-                        .border(BorderStroke(1.dp, DesktopColors.Border), DesktopRadii.Button)
-                        .pointerHoverIcon(PointerIcon.Hand),
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(DesktopColors.Slate),
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.PlaylistAdd,
-                        contentDescription = "Tambahkan ke Playlist",
-                        tint = if (isHovered) DesktopColors.Paper else DesktopColors.Fog,
-                        modifier = Modifier.size(17.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(previewProgress)
+                            .background(DesktopColors.AcidLime),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewStatusCard(
+    previewState: PreviewState,
+    onPlayFull: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val song = previewState.song
+    val errorMsg = previewState.errorMessage
+    if (song == null && errorMsg == null) return
+
+    val borderColor = when {
+        errorMsg != null -> DesktopColors.CoralRed.copy(alpha = 0.45f)
+        previewState.isPlaying -> DesktopColors.AcidLime.copy(alpha = 0.45f)
+        else -> DesktopColors.Border
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = DesktopColors.CardElevated),
+        border = BorderStroke(1.dp, borderColor),
+        shape = DesktopRadii.Card,
+        modifier = Modifier.widthIn(min = 320.dp, max = 560.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (song != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(DesktopRadii.Badge)
+                            .background(DesktopColors.Obsidian),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!song.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = song.thumbnailUrl,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = DesktopColors.Fog,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (previewState.isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = DesktopColors.AcidLime,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else if (previewState.isPlaying) {
+                                PlayingEqualizerBars(
+                                    isPlaying = true,
+                                    barColor = DesktopColors.AcidLime,
+                                    maxHeight = 14.dp,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            color = DesktopColors.Paper,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                errorMsg != null -> errorMsg
+                                previewState.isLoading -> "Memuat ${song.artist}..."
+                                else -> "${song.artist} • 0:%02d".format(previewState.remainingSeconds)
+                            },
+                            color = if (errorMsg != null) DesktopColors.CoralRed else DesktopColors.Fog,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    val playFullInteraction = remember { MutableInteractionSource() }
+                    val isPlayFullHovered by playFullInteraction.collectIsHoveredAsState()
+                    val isPlayFullPressed by playFullInteraction.collectIsPressedAsState()
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(DesktopRadii.Button)
+                                .background(
+                                    when {
+                                        isPlayFullPressed -> DesktopColors.AcidLimeHover.copy(alpha = 0.85f)
+                                        isPlayFullHovered -> DesktopColors.AcidLimeHover
+                                        else -> DesktopColors.AcidLime
+                                    }
+                                )
+                                .hoverable(playFullInteraction)
+                                .clickable(
+                                    interactionSource = playFullInteraction,
+                                    indication = null,
+                                    onClick = onPlayFull,
+                                )
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = DesktopColors.Void,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "Putar Penuh",
+                                    color = DesktopColors.Void,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
+                        PlayerTooltip(text = "Simpan ke Playlist") {
+                            SquareActionButton(
+                                onClick = onAddToPlaylist,
+                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Simpan ke Playlist",
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                iconTint = DesktopColors.Mist,
+                                hoverIconTint = DesktopColors.Paper,
+                            )
+                        }
+
+                        PlayerTooltip(text = "Hentikan") {
+                            SquareActionButton(
+                                onClick = onStop,
+                                icon = Icons.Default.Close,
+                                contentDescription = "Hentikan",
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                iconTint = DesktopColors.Fog,
+                                hoverIconTint = DesktopColors.Paper,
+                            )
+                        }
+                    }
+                } else if (errorMsg != null) {
+                    Text(
+                        text = errorMsg,
+                        color = DesktopColors.CoralRed,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    SquareActionButton(
+                        onClick = onStop,
+                        icon = Icons.Default.Close,
+                        contentDescription = "Tutup",
+                        size = 32.dp,
+                        iconSize = 16.dp,
+                        iconTint = DesktopColors.Fog,
+                        hoverIconTint = DesktopColors.Paper,
+                    )
+                }
+            }
+
+            if (previewState.isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(DesktopColors.Slate),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(previewState.progress)
+                            .background(DesktopColors.AcidLime),
                     )
                 }
             }
@@ -2164,12 +2634,21 @@ fun SongListItem(
 @Composable
 fun SettingsView(
     player: VlcAudioPlayer,
+    repository: DesktopMusicRepository? = null,
     discordRpc: DesktopDiscordRpc? = null,
+    onOpenRecap: (() -> Unit)? = null,
     onToggleDiscordRpc: ((Boolean) -> Unit)? = null,
     isCheckingForUpdate: Boolean = false,
     onCheckForUpdate: () -> Unit = {},
     onOpenConnectFlyout: (() -> Unit)? = null,
 ) {
+    val currentYear = remember { LocalDate.now().year }
+    var recordedPlaysThisYear by remember { mutableIntStateOf(0) }
+    LaunchedEffect(repository, currentYear, onOpenRecap) {
+        if (repository != null && onOpenRecap != null) {
+            recordedPlaysThisYear = repository.listeningHistoryStore.getEventCount(currentYear)
+        }
+    }
     val isDiscordEnabled by discordRpc?.isEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
     var autoCheckEnabled by remember { mutableStateOf(UpdaterPreferences.autoCheck) }
     var notificationsEnabled by remember { mutableStateOf(UpdaterPreferences.notifications) }
@@ -2182,6 +2661,64 @@ fun SettingsView(
         Spacer(modifier = Modifier.height(4.dp))
         Text("Integrasi Discord, panduan pintasan keyboard, dan informasi sistem", fontSize = 13.sp, color = DesktopColors.Fog)
         Spacer(modifier = Modifier.height(20.dp))
+
+        if (onOpenRecap != null) {
+            Card(
+                shape = DesktopRadii.Card,
+                colors = CardDefaults.cardColors(containerColor = DesktopColors.Carbon),
+                border = BorderStroke(1.dp, DesktopColors.Border),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            text = "Echo Recap $currentYear",
+                            fontWeight = FontWeight.Medium,
+                            color = DesktopColors.Paper,
+                            fontSize = 16.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (recordedPlaysThisYear > 0) {
+                                "$recordedPlaysThisYear lagu tercatat lokal tahun ini"
+                            } else {
+                                "Ringkasan musik tahunanmu & ekspor poster PNG 1080×1920"
+                            },
+                            fontSize = 12.5.sp,
+                            color = DesktopColors.Fog,
+                        )
+                    }
+                    Button(
+                        onClick = onOpenRecap,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DesktopColors.AcidLime,
+                            contentColor = DesktopColors.Void,
+                        ),
+                        shape = DesktopRadii.Button,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = DesktopColors.Void,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Buka Recap",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DesktopColors.Void,
+                        )
+                    }
+                }
+            }
+        }
 
         // Card Discord Rich Presence
         Card(
@@ -3266,15 +3803,8 @@ fun BottomPlayerBar(
     }
 }
 
-private fun parseDurationTextToMs(text: String?): Long {
-    if (text.isNullOrBlank()) return 0L
-    val parts = text.trim().split(":").mapNotNull { it.toIntOrNull() }
-    return when (parts.size) {
-        2 -> (parts[0] * 60L + parts[1]) * 1000L
-        3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
-        else -> 0L
-    }
-}
+private fun parseDurationTextToMs(text: String?): Long =
+    SongPreviewManager.parseDurationTextToMs(text)
 
 private fun formatTime(millis: Long): String {
     if (millis <= 0) return "0:00"

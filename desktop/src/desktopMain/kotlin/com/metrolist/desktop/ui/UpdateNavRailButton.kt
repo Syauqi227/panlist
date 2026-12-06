@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -162,9 +163,9 @@ fun UpdateNavRailButton(
         ) {
             // Icon
             val iconTint = when {
-                isStaged -> DesktopColors.PulseGreen
+                isStaged -> DesktopColors.AcidLime
                 isDownloading -> DesktopColors.AcidLime
-                hasUpdate -> if (isHovered) DesktopColors.Paper else DesktopColors.Mist
+                hasUpdate -> DesktopColors.AcidLime
                 isHovered -> DesktopColors.Mist
                 else -> DesktopColors.Ash
             }
@@ -201,30 +202,21 @@ fun UpdateNavRailButton(
                     strokeWidth = 2.dp,
                 )
             }
+        }
 
-            // Red dot notification badge when update is available (not downloading and not staged)
-            if (hasUpdate && !isDownloading && !isStaged) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(DesktopColors.CoralRed)
-                        .border(BorderStroke(1.5.dp, DesktopColors.Carbon), CircleShape)
-                )
-            } else if (isStaged) {
-                // Green dot badge when staged
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(DesktopColors.PulseGreen)
-                        .border(BorderStroke(1.5.dp, DesktopColors.Carbon), CircleShape)
-                )
-            }
+        // Yellow notification dot badge outside the clipped circle when update is available or staged
+        if ((hasUpdate && !isDownloading) || isStaged) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .size(11.dp)
+                    .clip(CircleShape)
+                    .background(DesktopColors.Background)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(DesktopColors.AcidLime),
+            )
         }
 
         // Tooltip Popup (Reference Image 2)

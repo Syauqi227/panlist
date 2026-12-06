@@ -70,7 +70,7 @@ fun UpdateSimpleDialog(
                         Icon(
                             imageVector = if (isStaged) Icons.Default.Refresh else Icons.Default.ArrowCircleUp,
                             contentDescription = null,
-                            tint = if (isStaged) DesktopColors.PulseGreen else DesktopColors.AcidLime,
+                            tint = DesktopColors.AcidLime,
                             modifier = Modifier.size(22.dp),
                         )
                         Column {
@@ -205,8 +205,8 @@ fun UpdateSimpleDialog(
                             Button(
                                 onClick = onRestartClick,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = DesktopColors.PulseGreen,
-                                    contentColor = DesktopColors.Paper,
+                                    containerColor = DesktopColors.AcidLime,
+                                    contentColor = DesktopColors.Void,
                                 ),
                                 shape = DesktopRadii.Button,
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
@@ -215,14 +215,14 @@ fun UpdateSimpleDialog(
                                     Icons.Default.Refresh,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = DesktopColors.Paper,
+                                    tint = DesktopColors.Void,
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     "Restart Sekarang",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = DesktopColors.Paper,
+                                    color = DesktopColors.Void,
                                 )
                             }
                         }
