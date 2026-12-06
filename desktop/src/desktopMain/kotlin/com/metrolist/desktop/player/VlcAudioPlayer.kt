@@ -85,6 +85,9 @@ class VlcAudioPlayer(
     private var isUserPaused: Boolean = false
 
     @Volatile
+    private var isExplicitMute: Boolean = false
+
+    @Volatile
     private var isExplicitStop: Boolean = true
 
     @Volatile
@@ -259,6 +262,18 @@ class VlcAudioPlayer(
 
         _isBuffering.value = false
         _isPlaying.value = true
+        if (!isReleased && !suppressNativeCallsForTest) {
+            scope.launch(playerDispatcher) {
+                if (mediaSessionToken == token && !isReleased && !isUserPaused && _hasPlayableMedia.value) {
+                    applyAudioOutputState(playerComponent?.mediaPlayer())
+                }
+                // Re-apply after 250ms in case Windows WASAPI finishes audio session init slightly after playing()
+                delay(250L)
+                if (mediaSessionToken == token && !isReleased && !isUserPaused && _hasPlayableMedia.value) {
+                    applyAudioOutputState(playerComponent?.mediaPlayer())
+                }
+            }
+        }
         onPlaybackStarted?.invoke()
     }
 
@@ -467,6 +482,7 @@ class VlcAudioPlayer(
                         } else {
                             mp.media().play(url)
                         }
+                        applyAudioOutputState(mp)
                     }
                 } catch (_: Throwable) {}
             }
@@ -499,7 +515,9 @@ class VlcAudioPlayer(
         isUserPaused = false
         if (!suppressNativeCallsForTest) {
             scope.launch(playerDispatcher) {
-                playerComponent?.mediaPlayer()?.controls()?.play()
+                val mp = playerComponent?.mediaPlayer()
+                mp?.controls()?.play()
+                applyAudioOutputState(mp)
             }
         }
         return true
@@ -553,19 +571,40 @@ class VlcAudioPlayer(
     fun setVolume(vol: Int) {
         val clamped = vol.coerceIn(0, 100)
         _volume.value = clamped
-        if (!isReleased) {
+        if (!isReleased && !suppressNativeCallsForTest) {
             scope.launch(playerDispatcher) {
-                playerComponent?.mediaPlayer()?.audio()?.setVolume(clamped)
+                val mp = playerComponent?.mediaPlayer()
+                if (!isExplicitMute) {
+                    mp?.audio()?.setMute(false)
+                }
+                mp?.audio()?.setVolume(clamped)
             }
         }
     }
 
     fun setMute(muted: Boolean) {
-        if (!isReleased) {
+        isExplicitMute = muted
+        if (!isReleased && !suppressNativeCallsForTest) {
             scope.launch(playerDispatcher) {
-                playerComponent?.mediaPlayer()?.audio()?.setMute(muted)
+                val mp = playerComponent?.mediaPlayer()
+                mp?.audio()?.setMute(muted)
+                if (!muted) {
+                    mp?.audio()?.setVolume(_volume.value.coerceIn(0, 100))
+                }
             }
         }
+    }
+
+    private fun applyAudioOutputState(mp: MediaPlayer?) {
+        if (mp == null || isReleased || suppressNativeCallsForTest) return
+        try {
+            val targetMute = isExplicitMute
+            val targetVol = _volume.value.coerceIn(0, 100)
+            mp.audio().setMute(targetMute)
+            if (!targetMute) {
+                mp.audio().setVolume(targetVol)
+            }
+        } catch (_: Throwable) {}
     }
 
     fun isMuted(): Boolean {

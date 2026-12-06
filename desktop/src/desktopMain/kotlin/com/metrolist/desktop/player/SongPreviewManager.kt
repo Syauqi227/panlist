@@ -8,7 +8,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -54,6 +53,10 @@ data class PreviewState(
  * Uses a separate [VlcAudioPlayer] starting near the chorus/hook (~44% duration) for a short
  * snippet ([DEFAULT_PREVIEW_DURATION_MS]) so main queue, Discord RPC, Windows SMTC, and Recap
  * listening history are never overwritten.
+ *
+ * Important Windows WASAPI safeguard: multiple LibVLC instances in the same process share one
+ * Windows Audio Session (`ISimpleAudioVolume`). Never zero out preview volume to 0 during seek
+ * or stop, and always restore the main player's volume when returning to main playback.
  */
 class SongPreviewManager(
     private val repository: DesktopMusicRepository,
@@ -67,11 +70,11 @@ class SongPreviewManager(
     private val previewDurationMs: Long = DEFAULT_PREVIEW_DURATION_MS,
     private val tickIntervalMs: Long = DEFAULT_TICK_INTERVAL_MS,
     private val resolveTimeoutMs: Long = DEFAULT_RESOLVE_TIMEOUT_MS,
-    private val fadeOutStepMs: Long = DEFAULT_FADE_STEP_MS,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val released = AtomicBoolean(false)
     private val targetGeneration = AtomicLong(0L)
+    private val shouldResumeMainAfterPreview = AtomicBoolean(false)
     private val vlcInitMutex = Mutex()
 
     @Volatile
@@ -90,8 +93,10 @@ class SongPreviewManager(
         scope.launch {
             playbackManager.player.volume.collect { vol ->
                 val vlc = previewPlayer ?: return@collect
-                if (!released.get() && !vlc.isReleased && _state.value.isPlaying) {
-                    vlc.setVolume(vol.coerceIn(0, 100))
+                if (!released.get() && !vlc.isReleased && _state.value.isActive) {
+                    val safeVol = vol.coerceIn(0, 100)
+                    vlc.setMute(safeVol == 0)
+                    vlc.setVolume(safeVol)
                 }
             }
         }
@@ -101,7 +106,7 @@ class SongPreviewManager(
         if (released.get()) return
         val current = _state.value
         if (current.song?.id == song.id && current.isActive) {
-            stopPreview()
+            stopPreview(resumeMainIfNeeded = true)
         } else {
             playPreview(song, sourceQueue)
         }
@@ -114,11 +119,12 @@ class SongPreviewManager(
         previewJob?.cancel()
         errorClearJob?.cancel()
 
-        // Pause active main audio cleanly without modifying queue or history
-        if (playbackManager.player.isPlaying.value ||
+        // Pause active main audio cleanly without modifying queue or history, and remember to auto-resume
+        val mainWasActive = playbackManager.player.isPlaying.value ||
             playbackManager.isBuffering.value ||
             GoogleCastManager.isConnected.value
-        ) {
+        if (mainWasActive) {
+            shouldResumeMainAfterPreview.set(true)
             playbackManager.pause()
         }
 
@@ -164,15 +170,16 @@ class SongPreviewManager(
                 return@launch
             }
 
-            // Mute at volume 0 while seeking to the chorus so 0:00 intro never leaks
-            vlc.setMute(false)
-            vlc.setVolume(0)
+            // Apply live main volume directly (never set to 0 so Windows WASAPI session never mutes Echo)
+            val initialVol = playbackManager.player.volume.value.coerceIn(0, 100)
+            vlc.setMute(initialVol == 0)
+            vlc.setVolume(initialVol)
 
             vlc.onPlaybackFinished = {
                 if (targetGeneration.get() == gen && !released.get()) {
                     scope.launch {
                         if (targetGeneration.get() == gen && !released.get()) {
-                            stopPreview()
+                            stopPreview(resumeMainIfNeeded = true)
                         }
                     }
                 }
@@ -241,8 +248,9 @@ class SongPreviewManager(
                 return@launch
             }
 
-            val targetVolume = playbackManager.player.volume.value.coerceIn(0, 100)
-            vlc.setVolume(targetVolume)
+            val activeVol = playbackManager.player.volume.value.coerceIn(0, 100)
+            vlc.setMute(activeVol == 0)
+            vlc.setVolume(activeVol)
 
             _state.value = PreviewState(
                 song = song,
@@ -256,6 +264,8 @@ class SongPreviewManager(
 
             var activeElapsedMs = 0L
             var lastTickMs = clockMs()
+            var volumeReappliedAt250 = false
+            var volumeReappliedAt600 = false
             while (isActive && !released.get() && targetGeneration.get() == gen) {
                 delay(tickIntervalMs)
                 if (!isActive || released.get() || targetGeneration.get() != gen) break
@@ -266,6 +276,20 @@ class SongPreviewManager(
 
                 if (vlc.isPlaying.value) {
                     activeElapsedMs += deltaMs
+
+                    // Confirm WASAPI audio session volume shortly after stream starts
+                    if (!volumeReappliedAt250 && activeElapsedMs >= 250L) {
+                        volumeReappliedAt250 = true
+                        val liveVol = playbackManager.player.volume.value.coerceIn(0, 100)
+                        vlc.setMute(liveVol == 0)
+                        vlc.setVolume(liveVol)
+                    } else if (!volumeReappliedAt600 && activeElapsedMs >= 600L) {
+                        volumeReappliedAt600 = true
+                        val liveVol = playbackManager.player.volume.value.coerceIn(0, 100)
+                        vlc.setMute(liveVol == 0)
+                        vlc.setVolume(liveVol)
+                    }
+
                     val clampedElapsed = activeElapsedMs.coerceAtMost(effectiveClipMs)
                     val cur = _state.value
                     if (cur.song?.id == song.id && cur.isPlaying) {
@@ -275,7 +299,7 @@ class SongPreviewManager(
                         )
                     }
                     if (activeElapsedMs >= effectiveClipMs) {
-                        fadeOutAndStop(vlc, targetVolume, gen)
+                        stopPreview(resumeMainIfNeeded = true)
                         break
                     }
                 }
@@ -294,16 +318,28 @@ class SongPreviewManager(
             current.song?.id == targetSong.id && current.sourceQueue.isNotEmpty() -> current.sourceQueue
             else -> listOf(targetSong)
         }
-        stopPreview()
+        stopPreview(resumeMainIfNeeded = false)
         playbackManager.playSong(targetSong, queueToUse)
     }
 
-    fun stopPreview() {
+    fun stopPreview(resumeMainIfNeeded: Boolean = true) {
         targetGeneration.incrementAndGet()
         previewJob?.cancel()
         errorClearJob?.cancel()
         previewPlayer?.stop()
         _state.value = PreviewState()
+
+        val shouldResume = if (resumeMainIfNeeded) {
+            shouldResumeMainAfterPreview.getAndSet(false)
+        } else {
+            shouldResumeMainAfterPreview.set(false)
+            false
+        }
+
+        restoreMainPlayerAudio()
+        if (shouldResume && !released.get()) {
+            playbackManager.resume()
+        }
     }
 
     fun clearError() {
@@ -316,6 +352,7 @@ class SongPreviewManager(
     fun release() {
         if (!released.compareAndSet(false, true)) return
         targetGeneration.incrementAndGet()
+        shouldResumeMainAfterPreview.set(false)
         previewJob?.cancel()
         errorClearJob?.cancel()
         scope.cancel()
@@ -330,6 +367,7 @@ class SongPreviewManager(
     fun releaseBlocking(timeoutMs: Long = 350L) {
         if (!released.compareAndSet(false, true)) return
         targetGeneration.incrementAndGet()
+        shouldResumeMainAfterPreview.set(false)
         previewJob?.cancel()
         errorClearJob?.cancel()
         scope.cancel()
@@ -341,19 +379,12 @@ class SongPreviewManager(
         _state.value = PreviewState()
     }
 
-    private suspend fun fadeOutAndStop(vlc: VlcAudioPlayer, startVolume: Int, gen: Long) {
-        if (fadeOutStepMs > 0L && startVolume > 0) {
-            val steps = 4
-            for (i in 1..steps) {
-                if (released.get() || targetGeneration.get() != gen) return
-                val factor = 1f - (i.toFloat() / steps)
-                vlc.setVolume((startVolume * factor).roundToInt().coerceIn(0, 100))
-                delay(fadeOutStepMs)
-            }
-        }
-        if (targetGeneration.get() == gen && !released.get()) {
-            vlc.stop()
-            _state.value = PreviewState()
+    private fun restoreMainPlayerAudio() {
+        if (released.get() || playbackManager.player.isReleased) return
+        if (!GoogleCastManager.isConnected.value) {
+            val savedVol = playbackManager.player.volume.value.coerceIn(0, 100)
+            playbackManager.player.setMute(savedVol == 0)
+            playbackManager.player.setVolume(savedVol)
         }
     }
 
@@ -361,6 +392,13 @@ class SongPreviewManager(
         if (targetGeneration.get() != gen || released.get()) return
         previewPlayer?.stop()
         _state.value = PreviewState(errorMessage = message)
+
+        val shouldResume = shouldResumeMainAfterPreview.getAndSet(false)
+        restoreMainPlayerAudio()
+        if (shouldResume && !released.get()) {
+            playbackManager.resume()
+        }
+
         errorClearJob?.cancel()
         errorClearJob = scope.launch {
             delay(2500L)
@@ -413,8 +451,9 @@ class SongPreviewManager(
             return null
         }
 
-        created.setMute(false)
-        created.setVolume(0)
+        val currentMainVol = playbackManager.player.volume.value.coerceIn(0, 100)
+        created.setMute(currentMainVol == 0)
+        created.setVolume(currentMainVol)
         previewPlayer = created
         return created
     }
@@ -423,7 +462,6 @@ class SongPreviewManager(
         const val DEFAULT_PREVIEW_DURATION_MS = 25_000L
         private const val DEFAULT_TICK_INTERVAL_MS = 100L
         private const val DEFAULT_RESOLVE_TIMEOUT_MS = 12_000L
-        private const val DEFAULT_FADE_STEP_MS = 45L
 
         fun parseDurationTextToMs(text: String?): Long {
             if (text.isNullOrBlank()) return 0L

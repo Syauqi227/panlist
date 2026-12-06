@@ -290,7 +290,7 @@ fun main() {
         val playbackManager = remember { DesktopPlaybackManager(player, repository, listeningHistoryStore = repository.listeningHistoryStore) }
         val previewManager = remember {
             SongPreviewManager(repository = repository, playbackManager = playbackManager).also { manager ->
-                playbackManager.onBeforePlaybackStart = { manager.stopPreview() }
+                playbackManager.onBeforePlaybackStart = { manager.stopPreview(resumeMainIfNeeded = false) }
             }
         }
         val mediaControls = remember { WindowsMediaControls(player, playbackManager) }
@@ -518,7 +518,7 @@ fun main() {
                     showRecapOverlay = showRecapOverlay,
                     onOpenRecap = {
                         if (isRecapAvailable) {
-                            previewManager.stopPreview()
+                            previewManager.stopPreview(resumeMainIfNeeded = false)
                             showRecapOverlay = true
                         }
                     },
