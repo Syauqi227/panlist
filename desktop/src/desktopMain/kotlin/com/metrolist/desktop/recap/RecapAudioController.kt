@@ -3,6 +3,11 @@ package com.metrolist.desktop.recap
 import com.metrolist.desktop.player.VlcAudioPlayer
 import com.metrolist.desktop.repository.DesktopMusicRepository
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -19,8 +24,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -78,6 +88,22 @@ class RecapAudioController(
     @Volatile
     private var isPreviewActive: Boolean = false
 
+    private val _activePreviewSongIdFlow = MutableStateFlow<String?>(null)
+    val activePreviewSongIdFlow: StateFlow<String?> = _activePreviewSongIdFlow.asStateFlow()
+
+    private val _isPreviewPlayingFlow = MutableStateFlow(false)
+    val isPreviewPlayingFlow: StateFlow<Boolean> = _isPreviewPlayingFlow.asStateFlow()
+
+    private fun updatePreviewObservableState(
+        songId: String? = activePreviewSongId,
+        playing: Boolean = isPreviewActive,
+    ) {
+        activePreviewSongId = songId
+        isPreviewActive = playing
+        _activePreviewSongIdFlow.value = songId
+        _isPreviewPlayingFlow.value = playing
+    }
+
     @Volatile
     private var lastSentVlcVolume: Int = -1
 
@@ -86,6 +112,11 @@ class RecapAudioController(
 
     private val streamUrlCache = ConcurrentHashMap<String, String>()
     private val inFlightResolutions = ConcurrentHashMap<String, Deferred<String?>>()
+    private val inFlightDiskCaches = ConcurrentHashMap<String, Deferred<File?>>()
+    private val resolveMutex = Mutex()
+    private val previewCacheDir: File by lazy {
+        File(System.getProperty("user.home", "."), ".echo/cache/recap_previews").apply { mkdirs() }
+    }
 
     private var ambientInitJob: Job? = null
     private var previewJob: Job? = null
@@ -93,46 +124,11 @@ class RecapAudioController(
     fun start() {
         if (released.get() || !started.compareAndSet(false, true)) return
 
-        ambientInitJob = controllerScope.launch(Dispatchers.IO) {
-            val stream = RecapAudioController::class.java.classLoader
-                ?.getResourceAsStream(AMBIENT_RESOURCE_PATH)
-                ?: Thread.currentThread().contextClassLoader?.getResourceAsStream(AMBIENT_RESOURCE_PATH)
-                ?: return@launch
-
-            var openedClip: Clip? = null
-            try {
-                val bytes = stream.use { it.readBytes() }
-                if (released.get() || bytes.isEmpty()) return@launch
-
-                val bais = ByteArrayInputStream(bytes)
-                val audioInput = AudioSystem.getAudioInputStream(bais)
-                val clip = AudioSystem.getClip()
-                openedClip = clip
-                audioInput.use { ais ->
-                    clip.open(ais)
-                }
-
-                if (released.get()) {
-                    runCatching { clip.close() }
-                    return@launch
-                }
-
-                val gainCtrl = if (clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
-                    clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl
-                } else {
-                    null
-                }
-
-                ambientGainControl = gainCtrl
-                ambientClip = clip
-                applyAmbientGain()
-
-                if (ambientShouldPlay && !released.get()) {
-                    clip.loop(Clip.LOOP_CONTINUOUSLY)
-                }
-            } catch (_: Throwable) {
-                // Headless or audio-less system fallback: remain clean no-op
-                runCatching { openedClip?.close() }
+        // Pre-warm isolated LibVLC immediately on overlay open so the very first hovered song
+        // (e.g. #1 Top Song) does not pay cold native player initialization latency.
+        controllerScope.launch(Dispatchers.IO) {
+            if (!released.get()) {
+                getOrCreatePreviewPlayer()
             }
         }
     }
@@ -163,19 +159,16 @@ class RecapAudioController(
         val previewable = songs.take(5).filter { isPreviewableSong(it) }
         if (previewable.isEmpty()) return
 
-        // Pre-warm isolated LibVLC instance while user is still on Slides 1–3
+        // Pre-warm isolated LibVLC instance and prefetch Top 5 local preview files (#1 first!)
         controllerScope.launch(Dispatchers.IO) {
             if (!released.get()) {
                 getOrCreatePreviewPlayer()
             }
         }
-
-        // Prefetch local/remote media locations for all Top 5 tracks in parallel
-        previewable.forEach { song ->
-            controllerScope.launch(Dispatchers.IO) {
-                if (!released.get()) {
-                    resolveMediaLocation(song.songId)
-                }
+        controllerScope.launch(Dispatchers.IO) {
+            for (song in previewable) {
+                if (released.get()) break
+                resolveMediaLocation(song.songId)
             }
         }
     }
@@ -185,16 +178,35 @@ class RecapAudioController(
         topSong: RecapSongStat?,
         hoveredSong: RecapSongStat?,
     ) {
-        if (released.get()) return
-
         val desired = when (slideIndex) {
             3 -> topSong
             4 -> hoveredSong ?: topSong
             else -> null
         }
+        val debounceMs = if (slideIndex == 4 && hoveredSong != null) 120L else 60L
+        switchPreviewTarget(desired = desired, debounceMs = debounceMs)
+    }
+
+    /**
+     * Scroll-friendly preview control for the Steam-style horizontal Recap:
+     * passing a non-null [song] pauses ambient BGM and plays its chorus preview;
+     * passing `null` stops any active preview and restores ambient BGM.
+     */
+    fun previewSong(
+        song: RecapSongStat?,
+        debounceMs: Long = 150L,
+    ) {
+        switchPreviewTarget(desired = song, debounceMs = debounceMs)
+    }
+
+    private fun switchPreviewTarget(
+        desired: RecapSongStat?,
+        debounceMs: Long,
+    ) {
+        if (released.get()) return
+
         val targetSong = desired?.takeIf { isPreviewableSong(it) }
 
-        // Keep Slide 4 <-> Slide 5 transition completely seamless when target song matches
         if (targetSong != null &&
             targetSong.songId == activePreviewSongId &&
             (isPreviewActive || previewJob?.isActive == true)
@@ -211,43 +223,52 @@ class RecapAudioController(
 
         val gen = targetGeneration.incrementAndGet()
         previewJob?.cancel()
-        activePreviewSongId = targetSong?.songId
+        updatePreviewObservableState(songId = targetSong?.songId, playing = false)
 
         if (targetSong == null) {
-            previewPlayer?.stop()
-            isPreviewActive = false
-            resumeAmbientImmediate()
+            previewJob = controllerScope.launch {
+                if (debounceMs > 0L) {
+                    delay(160L)
+                }
+                if (!isActive || released.get() || targetGeneration.get() != gen) return@launch
+                previewPlayer?.stop()
+                withContext(Dispatchers.IO) {
+                    resumeAmbientImmediate()
+                }
+            }
             return
         }
 
-        // Stop BG ambient immediately (< 10ms) upon entering Slide 4 or Slide 5
-        pauseAmbientImmediate()
-
-        val debounceMs = if (slideIndex == 4 && hoveredSong != null) 120L else 60L
-
         previewJob = controllerScope.launch {
-            delay(debounceMs)
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
             if (!isActive || released.get() || targetGeneration.get() != gen) return@launch
 
-            val mediaLocation = resolveMediaLocation(targetSong.songId)
+            // Resolve stream URL and pre-warmed LibVLC player concurrently
+            val mediaDeferred = async(Dispatchers.IO) { resolveMediaLocation(targetSong.songId) }
+            val vlcDeferred = async(Dispatchers.IO) { getOrCreatePreviewPlayer() }
+
+            val mediaLocation = mediaDeferred.await()
             if (!isActive || released.get() || targetGeneration.get() != gen) return@launch
 
             if (mediaLocation.isNullOrBlank()) {
-                isPreviewActive = false
+                updatePreviewObservableState(songId = null, playing = false)
                 resumeAmbientImmediate()
                 return@launch
             }
 
-            val vlc = getOrCreatePreviewPlayer()
-            if (vlc == null || !vlc.isAvailable || released.get() || targetGeneration.get() != gen) {
-                isPreviewActive = false
-                resumeAmbientImmediate()
+            val vlc = vlcDeferred.await()
+            if (!isActive || released.get() || targetGeneration.get() != gen) return@launch
+            if (vlc == null || !vlc.isAvailable) {
+                updatePreviewObservableState(songId = null, playing = false)
+                withContext(Dispatchers.IO) { resumeAmbientImmediate() }
                 return@launch
             }
 
             // Hold volume at 0 ONLY while seeking to the chorus so 0:00 intro never leaks;
             // never stage with setMute(true) because Windows WASAPI can stick muted.
-            isPreviewActive = false
+            updatePreviewObservableState(songId = targetSong.songId, playing = false)
             lastSentVlcVolume = 0
             lastSentVlcMute = isMuted
             vlc.setMute(isMuted)
@@ -255,14 +276,18 @@ class RecapAudioController(
 
             vlc.onPlaybackFinished = {
                 if (targetGeneration.get() == gen && !released.get()) {
-                    isPreviewActive = false
+                    updatePreviewObservableState(songId = null, playing = false)
                     resumeAmbientImmediate()
                 }
             }
             vlc.onPlaybackError = { _ ->
+                val cachedLoc = streamUrlCache.remove(targetSong.songId)
+                if (cachedLoc != null && !cachedLoc.startsWith("http")) {
+                    runCatching { File(cachedLoc).delete() }
+                }
                 if (targetGeneration.get() == gen && !released.get()) {
-                    isPreviewActive = false
-                    resumeAmbientImmediate()
+                    updatePreviewObservableState(songId = null, playing = false)
+                    controllerScope.launch(Dispatchers.IO) { resumeAmbientImmediate() }
                 }
             }
 
@@ -281,14 +306,15 @@ class RecapAudioController(
             } != null
 
             if (!isActive || released.get() || targetGeneration.get() != gen) {
-                vlc.stop()
+                if (released.get()) vlc.stop()
                 return@launch
             }
 
             if (!playbackStarted) {
                 vlc.stop()
-                isPreviewActive = false
-                resumeAmbientImmediate()
+                streamUrlCache.remove(targetSong.songId)
+                updatePreviewObservableState(songId = null, playing = false)
+                withContext(Dispatchers.IO) { resumeAmbientImmediate() }
                 return@launch
             }
 
@@ -306,22 +332,22 @@ class RecapAudioController(
                 }
             }
 
-            // Ensure playback position actually jumped to the peak/chorus before raising volume
-            if (targetStartMs > 2_000L) {
-                if (vlc.currentPosition.value < targetStartMs - 5_000L) {
-                    vlc.seekTo(targetStartMs)
-                }
-                withTimeoutOrNull(750L) {
+            // VlcAudioPlayer.play() already passes `:start-time` and pendingSeekOnPlayingMs;
+            // avoid issuing a redundant second `seekTo` (which flushes LibVLC's HTTP buffer and adds 2-4s delay).
+            if (targetStartMs > 2_000L && vlc.currentPosition.value < targetStartMs - 5_000L) {
+                withTimeoutOrNull(220L) {
                     vlc.currentPosition.first { it >= targetStartMs - 5_000L }
                 }
             }
 
             if (!isActive || released.get() || targetGeneration.get() != gen) {
-                vlc.stop()
+                if (released.get()) vlc.stop()
                 return@launch
             }
 
-            isPreviewActive = true
+            // Cut ambient BGM right as the preview audio becomes audible so there is no dead-air gap
+            withContext(Dispatchers.IO) { pauseAmbientImmediate() }
+            updatePreviewObservableState(songId = targetSong.songId, playing = true)
             applyPreviewGain(force = true)
 
             // Re-apply once more after 250ms in case Windows WASAPI finishes audio session init slightly late
@@ -335,8 +361,7 @@ class RecapAudioController(
     fun stopAllImmediate() {
         targetGeneration.incrementAndGet()
         previewJob?.cancel()
-        isPreviewActive = false
-        activePreviewSongId = null
+        updatePreviewObservableState(songId = null, playing = false)
         pauseAmbientImmediate()
         previewPlayer?.stop()
     }
@@ -344,8 +369,7 @@ class RecapAudioController(
     fun release() {
         if (!released.compareAndSet(false, true)) return
         targetGeneration.incrementAndGet()
-        isPreviewActive = false
-        activePreviewSongId = null
+        updatePreviewObservableState(songId = null, playing = false)
         ambientShouldPlay = false
 
         ambientInitJob?.cancel()
@@ -353,6 +377,8 @@ class RecapAudioController(
         controllerScope.cancel()
 
         inFlightResolutions.clear()
+        inFlightDiskCaches.values.forEach { it.cancel() }
+        inFlightDiskCaches.clear()
         streamUrlCache.clear()
 
         val clipToClose = ambientClip
@@ -380,47 +406,18 @@ class RecapAudioController(
 
     private fun pauseAmbientImmediate() {
         ambientShouldPlay = false
-        ambientClip?.let { clip ->
-            runCatching {
-                clip.stop()
-                clip.flush()
-            }
-        }
     }
 
     private fun resumeAmbientImmediate() {
-        if (released.get()) return
-        ambientShouldPlay = true
-        ambientClip?.let { clip ->
-            runCatching {
-                applyAmbientGain()
-                if (!clip.isRunning) {
-                    clip.loop(Clip.LOOP_CONTINUOUSLY)
-                }
-            }
-        }
+        ambientShouldPlay = false
     }
 
     private fun applyMixGains() {
         if (released.get()) return
-        applyAmbientGain()
         applyPreviewGain(force = false)
     }
 
-    private fun applyAmbientGain() {
-        if (released.get()) return
-        val shapedMaster = if (isMuted) 0f else shapeSliderVolume(masterVolume) * currentDuckFactor
-        val ambientLinear = if (ambientShouldPlay) {
-            (shapedMaster * AMBIENT_HEADROOM_SCALE).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        ambientGainControl?.let { ctrl ->
-            runCatching {
-                ctrl.value = linearToDecibels(ambientLinear, ctrl.minimum, ctrl.maximum)
-            }
-        }
-    }
+    private fun applyAmbientGain() = Unit
 
     private fun applyPreviewGain(force: Boolean) {
         if (released.get()) return
@@ -431,7 +428,7 @@ class RecapAudioController(
             0
         } else {
             computeVlcPreviewVolume(
-                masterVolume = masterVolume,
+                masterVolume = (masterVolume * PREVIEW_SOFT_SCALE).coerceIn(0f, 1f),
                 muted = isMuted,
                 ducked = isDucked,
             )
@@ -448,9 +445,124 @@ class RecapAudioController(
         }
     }
 
-    private suspend fun resolveMediaLocation(songId: String): String? {
-        streamUrlCache[songId]?.let { return it }
+    private fun getCachedPreviewFile(songId: String): File? {
+        val safeName = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        if (safeName.isBlank()) return null
+        val file = File(previewCacheDir, "$safeName.webm")
+        return file.takeIf { it.exists() && it.length() > 32_768L }
+    }
 
+    private fun readRangeSlice(streamUrl: String, start: Int, endInclusive: Int, dest: ByteArray): Boolean {
+        val conn = (URI.create(streamUrl).toURL().openConnection() as HttpURLConnection).apply {
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            setRequestProperty("Range", "bytes=$start-$endInclusive")
+            connectTimeout = 5_000
+            readTimeout = 8_000
+        }
+        return try {
+            if (conn.responseCode != 206) return false
+            val expected = endInclusive - start + 1
+            var offset = start
+            var remaining = expected
+            conn.inputStream.use { input ->
+                while (remaining > 0) {
+                    val n = input.read(dest, offset, remaining)
+                    if (n <= 0) break
+                    offset += n
+                    remaining -= n
+                }
+            }
+            remaining == 0
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private suspend fun downloadParallelToDisk(songId: String, streamUrl: String): File? = coroutineScope {
+        getCachedPreviewFile(songId)?.let { existing ->
+            streamUrlCache[songId] = existing.absolutePath
+            return@coroutineScope existing
+        }
+        val safeName = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        if (safeName.isBlank()) return@coroutineScope null
+
+        val firstEnd = 262_143 // 256 KB initial probe + header chunk
+        val probeConn = (URI.create(streamUrl).toURL().openConnection() as HttpURLConnection).apply {
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            setRequestProperty("Range", "bytes=0-$firstEnd")
+            connectTimeout = 5_000
+            readTimeout = 8_000
+        }
+        val bytes: ByteArray
+        val firstReadCount: Int
+        try {
+            if (probeConn.responseCode != 206) return@coroutineScope null
+            val totalLong = probeConn.getHeaderField("Content-Range")
+                ?.substringAfterLast('/')
+                ?.toLongOrNull() ?: return@coroutineScope null
+            // Skip disk cache for oversized tracks (> 14 MB, e.g. long podcasts/mixes)
+            if (totalLong !in 32_769L..14_000_000L) return@coroutineScope null
+            val total = totalLong.toInt()
+            bytes = ByteArray(total)
+            val cap = minOf(firstEnd + 1, total)
+            var pos = 0
+            probeConn.inputStream.use { input ->
+                while (pos < cap) {
+                    val n = input.read(bytes, pos, cap - pos)
+                    if (n <= 0) break
+                    pos += n
+                }
+            }
+            if (pos < cap) return@coroutineScope null
+            firstReadCount = pos
+        } finally {
+            probeConn.disconnect()
+        }
+
+        val total = bytes.size
+        if (firstReadCount < total) {
+            val rem = total - firstReadCount
+            val workers = 2
+            val sliceSize = (rem + workers - 1) / workers
+            val jobs = (0 until workers).mapNotNull { w ->
+                val s = firstReadCount + w * sliceSize
+                if (s >= total) null
+                else {
+                    val e = minOf(s + sliceSize - 1, total - 1)
+                    async(Dispatchers.IO) {
+                        readRangeSlice(streamUrl, s, e, bytes) || readRangeSlice(streamUrl, s, e, bytes)
+                    }
+                }
+            }
+            if (!jobs.awaitAll().all { it }) return@coroutineScope null
+        }
+
+        previewCacheDir.mkdirs()
+        val partFile = File(previewCacheDir, "$safeName.${System.nanoTime()}.part")
+        val finalFile = File(previewCacheDir, "$safeName.webm")
+        try {
+            Files.write(partFile.toPath(), bytes)
+            Files.move(partFile.toPath(), finalFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            streamUrlCache[songId] = finalFile.absolutePath
+            val cachedFiles = previewCacheDir.listFiles { f -> f.isFile && f.name.endsWith(".webm") }
+            if (cachedFiles != null && cachedFiles.size > 24) {
+                cachedFiles.sortedBy { it.lastModified() }
+                    .take(cachedFiles.size - 24)
+                    .forEach { runCatching { it.delete() } }
+            }
+            finalFile
+        } catch (_: Throwable) {
+            runCatching { partFile.delete() }
+            null
+        }
+    }
+
+    private suspend fun ensureStreamUrlResolved(songId: String): String? {
+        getCachedPreviewFile(songId)?.let { cached ->
+            val path = cached.absolutePath
+            streamUrlCache[songId] = path
+            return path
+        }
         val localFile = withContext(Dispatchers.IO) {
             runCatching { repository.downloadManager.getDownloadedAudioFile(songId) }.getOrNull()
         }
@@ -459,22 +571,55 @@ class RecapAudioController(
             streamUrlCache[songId] = path
             return path
         }
+        streamUrlCache[songId]?.takeIf { it.isNotBlank() }?.let { return it }
 
         val deferred = inFlightResolutions.computeIfAbsent(songId) {
             controllerScope.async(Dispatchers.IO) {
-                runCatching { repository.resolveStreamUrl(songId) }.getOrNull()
+                resolveMutex.withLock {
+                    getCachedPreviewFile(songId)?.absolutePath
+                        ?: streamUrlCache[songId]
+                        ?: run {
+                            val first = runCatching { repository.resolveStreamUrl(songId) }.getOrNull()
+                                ?.takeIf { it.isNotBlank() }
+                            if (first != null) {
+                                first
+                            } else {
+                                delay(250L)
+                                runCatching { repository.resolveStreamUrl(songId) }.getOrNull()
+                                    ?.takeIf { it.isNotBlank() }
+                            }
+                        }
+                }
             }
         }
-
         return try {
-            val resolved = deferred.await()?.takeIf { it.isNotBlank() }
-            if (resolved != null) {
+            deferred.await()?.takeIf { it.isNotBlank() }?.also { resolved ->
                 streamUrlCache[songId] = resolved
             }
-            resolved
         } finally {
             inFlightResolutions.remove(songId, deferred)
         }
+    }
+
+    private suspend fun resolveMediaLocation(songId: String): String? {
+        getCachedPreviewFile(songId)?.let { cached ->
+            val path = cached.absolutePath
+            streamUrlCache[songId] = path
+            return path
+        }
+        val urlOrPath = ensureStreamUrlResolved(songId) ?: return null
+        if (!urlOrPath.startsWith("http")) return urlOrPath
+
+        val diskDeferred = inFlightDiskCaches.computeIfAbsent(songId) {
+            controllerScope.async(Dispatchers.IO) {
+                try {
+                    runCatching { downloadParallelToDisk(songId, urlOrPath) }.getOrNull()
+                } finally {
+                    inFlightDiskCaches.remove(songId)
+                }
+            }
+        }
+        return diskDeferred.await()?.absolutePath ?: urlOrPath
     }
 
     private suspend fun getOrCreatePreviewPlayer(): VlcAudioPlayer? = vlcInitMutex.withLock {
@@ -484,7 +629,7 @@ class RecapAudioController(
         if (released.get()) return null
 
         val created = withContext(Dispatchers.IO) {
-            VlcAudioPlayer(scope = controllerScope)
+            VlcAudioPlayer(scope = controllerScope, networkCachingMs = 450)
         }
 
         if (released.get()) {
@@ -506,6 +651,7 @@ class RecapAudioController(
         const val PAUSE_DUCK_MULTIPLIER = 0.35f
         const val AMBIENT_HEADROOM_SCALE = 0.72f
         const val PREVIEW_HEADROOM_SCALE = 0.72f
+        const val PREVIEW_SOFT_SCALE = 0.55f
 
         fun smoothstep(t: Float): Float {
             val x = t.coerceIn(0f, 1f)
@@ -577,7 +723,6 @@ class RecapAudioController(
         fun isPreviewableSong(song: RecapSongStat?): Boolean =
             song != null &&
                 song.songId.isNotBlank() &&
-                !song.songId.contains('|') &&
-                !song.songId.startsWith("sample_")
+                !song.songId.contains('|')
     }
 }

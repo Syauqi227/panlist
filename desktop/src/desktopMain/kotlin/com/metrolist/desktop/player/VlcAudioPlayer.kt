@@ -18,7 +18,8 @@ import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
 
 class VlcAudioPlayer(
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default)
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+    private val networkCachingMs: Int = 2000,
 ) {
     private val playerExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "VlcAudioPlayer-Worker").apply { isDaemon = true }
@@ -126,7 +127,7 @@ class VlcAudioPlayer(
                     "--no-osd",
                     "--no-stats",
                     "--no-sub-autodetect-file",
-                    "--network-caching=2000"
+                    "--network-caching=${networkCachingMs.coerceIn(150, 10_000)}"
                 )
                 val component = AudioPlayerComponent(mediaPlayerFactory)
                 playerComponent = component
@@ -235,17 +236,9 @@ class VlcAudioPlayer(
             seekGuardDeadlineMs = System.currentTimeMillis() + 3000L
             if (!suppressNativeCallsForTest) {
                 scope.launch(playerDispatcher) {
-                    if (mediaSessionToken != token || !_hasPlayableMedia.value || isReleased) return@launch
-                    val actualBefore = try {
-                        playerComponent?.mediaPlayer()?.status()?.time() ?: -1L
-                    } catch (_: Throwable) {
-                        -1L
-                    }
-                    if (actualBefore !in (seekTarget - 2500L)..(seekTarget + 2500L)) {
-                        playerComponent?.mediaPlayer()?.controls()?.setTime(seekTarget)
-                    }
-                    // Verifikasi ulang seek jika demuxer butuh beberapa ratus ms setelah event playing
-                    delay(350)
+                    // `:start-time` already starts at seekTarget; wait briefly for demuxer before verifying
+                    // so we do not flush the HTTP buffer or abort MKV seek with a premature setTime().
+                    delay(300)
                     if (mediaSessionToken == token && _hasPlayableMedia.value && !isReleased && !isUserPaused) {
                         val actualTime = try {
                             playerComponent?.mediaPlayer()?.status()?.time() ?: -1L
@@ -471,9 +464,7 @@ class VlcAudioPlayer(
                 try {
                     val mp = playerComponent?.mediaPlayer()
                     if (mp != null) {
-                        if (mp.status().isPlaying) {
-                            mp.controls().stop()
-                        }
+                        mp.controls().stop()
                         if (mediaSessionToken != token || isReleased || isExplicitStop) return@launch
                         activeNativeToken = token
                         if (safePos > 1000L) {
@@ -528,7 +519,8 @@ class VlcAudioPlayer(
     }
 
     fun stop() {
-        mediaSessionToken += 1L
+        val token = mediaSessionToken + 1L
+        mediaSessionToken = token
         activeNativeToken = 0L
         isUserPaused = false
         isExplicitStop = true
@@ -542,6 +534,7 @@ class VlcAudioPlayer(
         lastValidPositionMs = 0L
         if (!isReleased && !suppressNativeCallsForTest) {
             scope.launch(playerDispatcher) {
+                if (mediaSessionToken != token || isReleased) return@launch
                 playerComponent?.mediaPlayer()?.controls()?.stop()
             }
         }

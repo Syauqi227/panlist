@@ -305,8 +305,8 @@ fun main() {
         val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
 
         val playerProgress = remember { Animatable(0f) }
-        var showRecapOverlay by remember { mutableStateOf(false) }
         var isRecapAvailable by remember { mutableStateOf(RecapSchedule.isRecapAvailable()) }
+        var showRecapOverlay by remember { mutableStateOf(false) }
         var recapKeyHandler by remember { mutableStateOf<(KeyEvent) -> Boolean>({ false }) }
         LaunchedEffect(repository) {
             delay(600L)
@@ -2686,7 +2686,7 @@ fun SettingsView(
                             text = if (recordedPlaysThisYear > 0) {
                                 "$recordedPlaysThisYear lagu tercatat lokal tahun ini"
                             } else {
-                                "Ringkasan musik tahunanmu & ekspor poster PNG 1080×1920"
+                                "Ringkasan musik tahunanmu & ekspor poster PNG (Square / Wide / Tall)"
                             },
                             fontSize = 12.5.sp,
                             color = DesktopColors.Fog,

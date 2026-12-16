@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersion = "1.3.10"
+val appVersion = "1.3.11"
 val appBuild = (project.findProperty("app.build") as? String)?.toIntOrNull() ?: 1
 
 val generateBuildInfo = tasks.register("generateBuildInfo") {
@@ -127,7 +127,7 @@ compose.desktop {
     }
 }
 
-tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+tasks.withType<JavaExec>().matching { it.name == "run" || it.name == "desktopRun" }.configureEach {
     val jbrHome = project.findProperty("jbr.home") as? String
         ?: System.getenv("JBR_HOME")
         ?: "${System.getProperty("user.home")}/.jdks/jbr-21.0.6"

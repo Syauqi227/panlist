@@ -1,71 +1,71 @@
 package com.metrolist.desktop.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,24 +75,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.util.lerp
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,71 +100,51 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.withFrameNanos
 import coil3.compose.AsyncImage
 import com.metrolist.desktop.player.DesktopPlaybackManager
-import com.metrolist.desktop.recap.MonthListeningStat
-import com.metrolist.desktop.recap.RecapArtistStat
+import com.metrolist.desktop.recap.PlayPatternSlice
 import com.metrolist.desktop.recap.RecapAudioController
-import com.metrolist.desktop.recap.RecapPosterExporter
 import com.metrolist.desktop.recap.RecapSongStat
+import com.metrolist.desktop.recap.TimelineMonthGroup
 import com.metrolist.desktop.recap.YearlyRecapAggregator
 import com.metrolist.desktop.recap.YearlyRecapData
 import com.metrolist.desktop.repository.DesktopMusicRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private object RecapPalette {
-    val Scrim = Color(0xCC101114)
-    val Void = Color(0xFF08090A)
-    val Carbon = Color(0xFF0F1011)
-    val Lime = Color(0xFFE4F222)
-    val Cream = Color(0xFFF4F1EA)
-    val CreamInk = Color(0xFF08090A)
-    val CreamLabel = Color(0xFF57534A)
-    val CreamBody = Color(0xFF47433B)
-    val Emerald = Color(0xFF0E2F23)
-    val EmeraldMint = Color(0xFFB9D5C9)
-    val EmeraldBarNormal = Color(0xFF1E5640)
-    val Terracotta = Color(0xFF6E1F1B)
-    val TerracottaCream = Color(0xFFFAF7F0)
-    val TerracottaMuted = Color(0xFFF3D6CF)
-    val Charcoal = Color(0xFF121210)
-    val CharcoalSub = Color(0xFFB7B5AE)
-    val CharcoalRowSub = Color(0xFF9C9B94)
-    val Teal = Color(0xFF0B2D36)
-    val TealMuted = Color(0xFFA8CDD6)
-    val LimeTile = Color(0xFFD5E31C)
-    val LimeInkSecondary = Color(0xFF1D2005)
+private enum class ExplorerMode(val label: String) {
+    TIMELINE("TIMELINE VIEW"),
+    GRID("GRID VIEW"),
 }
-
-private val StoryEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private val RiseEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-private const val SLIDE_DURATION_MS = 6500L
-private const val TOTAL_SLIDES = 8
 
 @Composable
 fun YearlyRecapOverlay(
@@ -175,33 +154,32 @@ fun YearlyRecapOverlay(
     playbackManager: DesktopPlaybackManager? = null,
 ) {
     val currentYear = remember { LocalDate.now().year }
-    var selectedYear by remember { mutableIntStateOf(currentYear) }
     var activeRecap by remember {
         mutableStateOf(YearlyRecapAggregator.aggregate(currentYear, emptyList()))
     }
 
-    val resolvedArtistPhotos = remember { mutableStateMapOf<String, String>() }
     val resolvedSongThumbs = remember { mutableStateMapOf<String, String>() }
+    val resolvedArtistPhotos = remember { mutableStateMapOf<String, String>() }
 
-    var currentSlide by remember { mutableIntStateOf(0) }
-    var slideVisitNonce by remember { mutableIntStateOf(0) }
-    var autoPlay by remember { mutableStateOf(true) }
-    var manualPaused by remember { mutableStateOf(false) }
-    var holdPaused by remember { mutableStateOf(false) }
-    var slideProgress by remember { mutableFloatStateOf(1f) }
-    var spaceHeldDown by remember { mutableStateOf(false) }
+    var selectedDonutIdx by remember { mutableIntStateOf(0) }
+    var explorerMode by remember { mutableStateOf(ExplorerMode.TIMELINE) }
+    var selectedDetailSong by remember { mutableStateOf<RecapSongStat?>(null) }
+    var showShareDialog by remember { mutableStateOf(false) }
 
     val audioController = remember(repository) { RecapAudioController(repository) }
     var audioVolume by remember { mutableFloatStateOf(RecapAudioController.DEFAULT_MASTER_VOLUME) }
     var audioMuted by remember { mutableStateOf(false) }
-    var hoveredSlide5Song by remember { mutableStateOf<RecapSongStat?>(null) }
+    var hoveredPreviewSong by remember { mutableStateOf<RecapSongStat?>(null) }
+    var pinnedPreviewSong by remember { mutableStateOf<RecapSongStat?>(null) }
 
-    var exportStatus by remember { mutableStateOf<String?>(null) }
-    var isExporting by remember { mutableStateOf(false) }
+    val activePreviewSongId by audioController.activePreviewSongIdFlow.collectAsState()
+    val isPreviewPlaying by audioController.isPreviewPlayingFlow.collectAsState()
 
     val focusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Pause main playback when entering Recap, start ambient audio, and restore on exit
     DisposableEffect(audioController, playbackManager) {
         val wasMainPlaying = playbackManager?.player?.isPlaying?.value == true
         if (wasMainPlaying) {
@@ -216,48 +194,42 @@ fun YearlyRecapOverlay(
         }
     }
 
-    // Load recorded listening history directly for the active year + any live active song (>= 30s)
+    // Load recorded listening history for active year + live track (>= 30s)
     LaunchedEffect(Unit) {
         val years = repository.listeningHistoryStore.listAvailableYears()
         val targetYear = if (years.isNotEmpty() && !years.contains(currentYear)) years.first() else currentYear
-        selectedYear = targetYear
         val events = repository.listeningHistoryStore.loadEventsForYear(targetYear)
         val liveEvent = playbackManager?.getInProgressListeningEvent()?.takeIf { ev ->
             Instant.ofEpochMilli(ev.playedAtEpochMs).atZone(ZoneId.systemDefault()).year == targetYear
         }
-        val combinedEvents = if (liveEvent != null) events + liveEvent else events
-        activeRecap = YearlyRecapAggregator.aggregate(targetYear, combinedEvents)
-        exportStatus = null
+        val combined = if (liveEvent != null) events + liveEvent else events
+        activeRecap = YearlyRecapAggregator.aggregate(targetYear, combined)
     }
 
-    // Async portrait & cover hydration without blocking initial presentation
+    // Hydrate artwork URLs asynchronously for songs & artists
     LaunchedEffect(activeRecap.year, activeRecap.totalPlays) {
         val recap = activeRecap
         coroutineScope {
+            recap.allSongs.forEach { song ->
+                val sKey = "${song.title.lowercase()}|${song.artist.lowercase()}"
+                if (!song.thumbnailUrl.isNullOrBlank()) {
+                    resolvedSongThumbs.putIfAbsent(sKey, song.thumbnailUrl)
+                } else if (!resolvedSongThumbs.containsKey(sKey)) {
+                    async {
+                        repository.getSongThumbnailUrl(song.title, song.artist)?.let { url ->
+                            resolvedSongThumbs[sKey] = url
+                        }
+                    }
+                }
+            }
             recap.topArtists.forEach { artist ->
-                val existing = artist.photoUrl
-                val key = artist.name.lowercase()
-                if (!existing.isNullOrBlank()) {
-                    resolvedArtistPhotos.putIfAbsent(key, existing)
-                } else if (!resolvedArtistPhotos.containsKey(key)) {
+                val aKey = artist.name.lowercase()
+                if (!artist.photoUrl.isNullOrBlank()) {
+                    resolvedArtistPhotos.putIfAbsent(aKey, artist.photoUrl)
+                } else if (!resolvedArtistPhotos.containsKey(aKey)) {
                     async {
                         repository.getArtistPhotoUrl(artist.name)?.let { url ->
-                            resolvedArtistPhotos[key] = url
-                        }
-                    }
-                }
-            }
-            recap.topSongs.forEach { song ->
-                if (!song.thumbnailUrl.isNullOrBlank()) {
-                    val sKey = "${song.title.lowercase()}|${song.artist.lowercase()}"
-                    resolvedSongThumbs.putIfAbsent(sKey, song.thumbnailUrl)
-                } else {
-                    val sKey = "${song.title.lowercase()}|${song.artist.lowercase()}"
-                    if (!resolvedSongThumbs.containsKey(sKey)) {
-                        async {
-                            repository.getSongThumbnailUrl(song.title, song.artist)?.let { url ->
-                                resolvedSongThumbs[sKey] = url
-                            }
+                            resolvedArtistPhotos[aKey] = url
                         }
                     }
                 }
@@ -265,83 +237,82 @@ fun YearlyRecapOverlay(
         }
     }
 
-    fun goToSlide(index: Int) {
-        val target = index.coerceIn(0, TOTAL_SLIDES - 1)
-        currentSlide = target
-        slideVisitNonce++
-        slideProgress = if (target == 0 || target == TOTAL_SLIDES - 1 || !autoPlay) 1f else 0f
-    }
-
-    fun nextSlide() {
-        if (currentSlide < TOTAL_SLIDES - 1) {
-            goToSlide(currentSlide + 1)
+    // Audio controller sync (prefetch + hover/pinned chorus preview + volume/mute)
+    LaunchedEffect(activeRecap.topSongs) {
+        audioController.prefetchTopSongs(activeRecap.topSongs)
+        if (pinnedPreviewSong != null && activeRecap.allSongs.none { it.songId == pinnedPreviewSong?.songId }) {
+            pinnedPreviewSong = null
+        }
+        if (hoveredPreviewSong != null && activeRecap.allSongs.none { it.songId == hoveredPreviewSong?.songId }) {
+            hoveredPreviewSong = null
         }
     }
 
-    fun prevSlide() {
-        if (currentSlide > 0) {
-            goToSlide(currentSlide - 1)
+    LaunchedEffect(pinnedPreviewSong, hoveredPreviewSong, selectedDetailSong, showShareDialog) {
+        val desired = when {
+            showShareDialog -> null
+            pinnedPreviewSong != null -> pinnedPreviewSong
+            selectedDetailSong != null -> selectedDetailSong
+            else -> hoveredPreviewSong
         }
+        audioController.previewSong(desired)
     }
 
-    fun restartRecap() {
-        manualPaused = false
-        holdPaused = false
-        goToSlide(0)
+    LaunchedEffect(audioVolume) {
+        audioController.setMasterVolume(audioVolume)
     }
 
-    fun toggleAudioMute() {
+    LaunchedEffect(audioMuted) {
+        audioController.setMuted(audioMuted)
+    }
+
+    val latestOnClose by rememberUpdatedState(onClose)
+
+    fun toggleMute() {
         if (audioMuted) {
             audioMuted = false
-            if (audioVolume <= 0.01f) {
-                audioVolume = 0.5f
-            }
+            if (audioVolume <= 0.01f) audioVolume = 0.5f
         } else {
             audioMuted = true
         }
     }
 
-    val latestOnClose by rememberUpdatedState(onClose)
-    val latestCurrentSlide by rememberUpdatedState(currentSlide)
-
-    fun handleClose() {
+    fun handleCloseOverlay() {
         audioController.stopAllImmediate()
         latestOnClose()
+    }
+
+    fun togglePinnedPreview(song: RecapSongStat) {
+        pinnedPreviewSong = if (pinnedPreviewSong?.songId == song.songId) null else song
+    }
+
+    fun updateHoveredSong(song: RecapSongStat, hovered: Boolean) {
+        if (pinnedPreviewSong != null) return
+        if (hovered) {
+            hoveredPreviewSong = song
+        } else if (hoveredPreviewSong?.songId == song.songId) {
+            hoveredPreviewSong = null
+        }
     }
 
     val keyHandler: (KeyEvent) -> Boolean = remember {
         { event ->
             val key = event.key
-            val handledKey = key == Key.Escape ||
-                key == Key.DirectionRight ||
-                key == Key.DirectionLeft ||
-                key == Key.Spacebar ||
-                key == Key.R ||
-                key == Key.M
-            if (!handledKey) {
+            val handled = key == Key.Escape || key == Key.M
+            if (!handled) {
                 false
             } else if (event.type == KeyEventType.KeyUp) {
-                if (key == Key.Spacebar) {
-                    spaceHeldDown = false
-                }
                 true
             } else if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed) {
                 true
             } else {
                 when (key) {
-                    Key.Escape -> handleClose()
-                    Key.DirectionRight -> nextSlide()
-                    Key.DirectionLeft -> prevSlide()
-                    Key.Spacebar -> if (!spaceHeldDown) {
-                        spaceHeldDown = true
-                        if (latestCurrentSlide == 0) {
-                            nextSlide()
-                        } else {
-                            manualPaused = !manualPaused
-                        }
+                    Key.Escape -> when {
+                        selectedDetailSong != null -> selectedDetailSong = null
+                        showShareDialog -> showShareDialog = false
+                        else -> handleCloseOverlay()
                     }
-                    Key.R -> restartRecap()
-                    Key.M -> toggleAudioMute()
+                    Key.M -> toggleMute()
                 }
                 true
             }
@@ -355,1503 +326,951 @@ fun YearlyRecapOverlay(
 
     DisposableEffect(keyHandler) {
         onRegisterKeyHandler(keyHandler)
-        onDispose {
-            onRegisterKeyHandler { false }
+        onDispose { onRegisterKeyHandler { false } }
+    }
+
+    // Viewport animation triggers (key-based so item splits never shift indices)
+    val visibleItemKeys by remember {
+        derivedStateOf {
+            listState.layoutInfo.visibleItemsInfo.map { it.key }.toSet()
         }
     }
 
-    val isPausedEffective = manualPaused || holdPaused
-    val latestPaused by rememberUpdatedState(isPausedEffective)
-    val latestAutoPlay by rememberUpdatedState(autoPlay)
-
-    LaunchedEffect(activeRecap.topSongs) {
-        audioController.prefetchTopSongs(activeRecap.topSongs)
-    }
-    LaunchedEffect(currentSlide) {
-        if (currentSlide != 4) {
-            hoveredSlide5Song = null
-        }
-    }
-    LaunchedEffect(currentSlide, activeRecap.topSongs, hoveredSlide5Song) {
-        audioController.updatePlaybackTarget(
-            slideIndex = currentSlide,
-            topSong = activeRecap.topSongs.firstOrNull(),
-            hoveredSong = hoveredSlide5Song,
-        )
-    }
-    LaunchedEffect(isPausedEffective) {
-        audioController.setDucked(isPausedEffective)
-    }
-    LaunchedEffect(audioVolume) {
-        audioController.setMasterVolume(audioVolume)
-    }
-    LaunchedEffect(audioMuted) {
-        audioController.setMuted(audioMuted)
+    var milestonesTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(visibleItemKeys) {
+        if ("milestones" in visibleItemKeys) milestonesTriggered = true
     }
 
-    // Key strictly on slide identity + visit nonce + autoPlay so returning to ANY slide always resets elapsed time to 0!
-    LaunchedEffect(currentSlide, slideVisitNonce, autoPlay, activeRecap.year) {
-        val mySlide = currentSlide
-        val myVisit = slideVisitNonce
-        if (mySlide == 0 || mySlide == TOTAL_SLIDES - 1) {
-            slideProgress = 1f
-            return@LaunchedEffect
-        }
-        if (!latestAutoPlay) {
-            slideProgress = 1f
-            return@LaunchedEffect
-        }
+    var radarTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(visibleItemKeys) {
+        if ("radar_numbers" in visibleItemKeys) radarTriggered = true
+    }
 
-        slideProgress = 0f
-        var elapsedMs = 0L
-        var lastNanos = withFrameNanos { it }
+    var stackedTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(visibleItemKeys) {
+        if ("monthly_stacked" in visibleItemKeys) stackedTriggered = true
+    }
 
-        while (isActive && currentSlide == mySlide && slideVisitNonce == myVisit) {
-            withFrameNanos { nanos ->
-                if (currentSlide != mySlide || slideVisitNonce != myVisit) return@withFrameNanos
-                val dtMs = ((nanos - lastNanos) / 1_000_000L).coerceIn(0L, 100L)
-                lastNanos = nanos
-                if (!latestAutoPlay) {
-                    slideProgress = 1f
-                    return@withFrameNanos
-                }
-                if (!latestPaused) {
-                    elapsedMs = (elapsedMs + dtMs).coerceAtMost(SLIDE_DURATION_MS)
-                    slideProgress = (elapsedMs.toFloat() / SLIDE_DURATION_MS.toFloat()).coerceIn(0f, 1f)
-                }
-            }
-            if (latestAutoPlay && elapsedMs >= SLIDE_DURATION_MS) {
-                break
-            }
-        }
-
-        if (isActive && currentSlide == mySlide && slideVisitNonce == myVisit && latestAutoPlay && elapsedMs >= SLIDE_DURATION_MS) {
-            slideProgress = 1f
-            nextSlide()
+    val deepDiveReadyKeys by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+            val triggerThreshold = layoutInfo.viewportStartOffset + (viewportHeight * 0.58f)
+            layoutInfo.visibleItemsInfo
+                .filter { it.offset <= triggerThreshold }
+                .map { it.key }
+                .toSet()
         }
     }
 
-    // Shared vinyl continuous rotation across Slides 4, 5, and 8
-    var vinylRotationDeg by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPausedEffective, currentSlide) {
-        if (isPausedEffective || (currentSlide != 3 && currentSlide != 4 && currentSlide != 7)) {
-            return@LaunchedEffect
-        }
-        var lastNanos = withFrameNanos { it }
-        while (isActive) {
-            withFrameNanos { nanos ->
-                val dtSec = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                lastNanos = nanos
-                vinylRotationDeg = (vinylRotationDeg + dtSec * 40f) % 360f
+    val triggeredDeepDiveIds = remember(activeRecap.year) {
+        mutableStateMapOf<String, Boolean>()
+    }
+    LaunchedEffect(deepDiveReadyKeys, activeRecap.topSongs) {
+        activeRecap.topSongs.take(5).forEach { song ->
+            if ("song_deep_dive_${song.songId}" in deepDiveReadyKeys) {
+                triggeredDeepDiveIds[song.songId] = true
             }
         }
     }
 
-    val slideBgTarget = when (currentSlide) {
-        0 -> RecapPalette.Void
-        1 -> RecapPalette.Cream
-        2 -> RecapPalette.Emerald
-        3 -> RecapPalette.Terracotta
-        4 -> RecapPalette.Charcoal
-        5 -> RecapPalette.Teal
-        6 -> RecapPalette.Lime
-        else -> RecapPalette.Void
+    var streakTriggered by remember(activeRecap.year) {
+        mutableStateOf(false)
     }
-    val animatedCardBg by animateColorAsState(
-        targetValue = slideBgTarget,
-        animationSpec = tween(durationMillis = 480, easing = StoryEasing),
-    )
-    val isLightSlide = currentSlide == 1 || currentSlide == 6
+    val streakReady by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+            val triggerThreshold = layoutInfo.viewportStartOffset + (viewportHeight * 0.78f)
+            layoutInfo.visibleItemsInfo.any {
+                it.key == "streak_explorer" && it.offset <= triggerThreshold
+            }
+        }
+    }
+    LaunchedEffect(streakReady) {
+        if (streakReady) streakTriggered = true
+    }
+
+    var heroIntroTriggered by remember(activeRecap.year) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(activeRecap.year) {
+        withFrameNanos { }
+        heroIntroTriggered = true
+    }
 
     CompositionLocalProvider(
-        LocalTextStyle provides TextStyle(fontFamily = FontFamily.SansSerif),
+        LocalTextStyle provides TextStyle(fontFamily = EchoReplayFontFamily),
     ) {
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RecapPalette.Scrim)
-            .focusRequester(focusRequester)
-            .focusable()
-            .onPreviewKeyEvent(keyHandler)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = ::handleClose,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        val stageMaxWidth = maxWidth
-        val cardHeight = (maxHeight - 136.dp).coerceIn(440.dp, 746.dp)
-        val cardWidth = cardHeight * (9f / 16f)
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}, // Consume background clicks on the stage area
-                ),
-        ) {
-            // 1. Minimal Floating Top Controls Bar
-            Row(
-                modifier = Modifier
-                    .width((cardWidth + 116.dp).coerceAtMost(stageMaxWidth - 32.dp))
-                    .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RecapAudioControlPill(
-                    volume = audioVolume,
-                    muted = audioMuted,
-                    onToggleMute = ::toggleAudioMute,
-                    onVolumeChange = { newVol ->
-                        audioVolume = newVol.coerceIn(0f, 1f)
-                        if (newVol > 0.005f && audioMuted) {
-                            audioMuted = false
-                        }
-                    },
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RecapControlChip(
-                        label = if (autoPlay) "Auto" else "Manual",
-                        highlighted = autoPlay,
-                        onClick = { autoPlay = !autoPlay },
-                    )
-                    RecapControlChip(
-                        label = if (manualPaused) "Lanjut" else "Jeda",
-                        highlighted = manualPaused,
-                        icon = if (manualPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        onClick = { manualPaused = !manualPaused },
-                    )
-                    RecapControlIconButton(
-                        icon = Icons.Default.Replay,
-                        contentDescription = "Putar Ulang",
-                        onClick = ::restartRecap,
-                    )
-                    RecapControlIconButton(
-                        icon = Icons.Default.Close,
-                        contentDescription = "Tutup Recap",
-                        onClick = ::handleClose,
-                    )
-                }
-            }
-
-            // 2. Center Row: Prev Arrow + 9:16 Card + Next Arrow
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                OuterNavCircleButton(
-                    icon = Icons.Default.ChevronLeft,
-                    contentDescription = "Slide Sebelumnya",
-                    enabled = currentSlide > 0,
-                    onClick = ::prevSlide,
-                )
-
-                StoryCardViewport(
-                    cardWidth = cardWidth,
-                    cardHeight = cardHeight,
-                    cardBg = animatedCardBg,
-                    isLightSlide = isLightSlide,
-                    recap = activeRecap,
-                    currentSlide = currentSlide,
-                    slideVisitNonce = slideVisitNonce,
-                    slideProgress = slideProgress,
-                    vinylRotationDeg = vinylRotationDeg,
-                    resolvedArtistPhotos = resolvedArtistPhotos,
-                    resolvedSongThumbs = resolvedSongThumbs,
-                    hoveredSongId = hoveredSlide5Song?.songId,
-                    isExporting = isExporting,
-                    exportStatus = exportStatus,
-                    onHoldChanged = { holding -> holdPaused = holding },
-                    onTapLeft = ::prevSlide,
-                    onTapRight = ::nextSlide,
-                    onJumpSlide = ::goToSlide,
-                    onRestart = ::restartRecap,
-                    onHoveredSongChanged = { song -> hoveredSlide5Song = song },
-                    onExportPoster = { recap ->
-                        if (!isExporting) {
-                            isExporting = true
-                            exportStatus = "Menyiapkan poster PNG..."
-                            val topSong = recap.topSongs.firstOrNull()
-                            val thumbOverride = topSong?.let { s ->
-                                s.thumbnailUrl ?: resolvedSongThumbs["${s.title.lowercase()}|${s.artist.lowercase()}"]
-                            }
-                            scope.launch {
-                                val res = RecapPosterExporter.exportPosterPng(
-                                    recap = recap,
-                                    resolvedTopSongThumbUrl = thumbOverride,
-                                )
-                                isExporting = false
-                                exportStatus = res.fold(
-                                    onSuccess = { file -> "Tersimpan di ${file.parentFile.name}/${file.name}" },
-                                    onFailure = { err -> "Gagal menyimpan poster: ${err.message ?: "Error tidak diketahui"}" },
-                                )
-                            }
-                        }
-                    },
-                )
-
-                OuterNavCircleButton(
-                    icon = Icons.Default.ChevronRight,
-                    contentDescription = "Slide Berikutnya",
-                    enabled = currentSlide < TOTAL_SLIDES - 1,
-                    onClick = ::nextSlide,
-                )
-            }
-
-            // 3. Subtle Bottom Keyboard/Interaction Hint
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "${currentSlide + 1} / $TOTAL_SLIDES · Klik kiri/kanan kartu, tahan untuk jeda, atau tekan ← / → / Spasi / M",
-                color = Color(0xFFB4BAC5),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Normal,
-            )
-        }
-    }
-    }
-}
-
-@Composable
-private fun StoryCardViewport(
-    cardWidth: Dp,
-    cardHeight: Dp,
-    cardBg: Color,
-    isLightSlide: Boolean,
-    recap: YearlyRecapData,
-    currentSlide: Int,
-    slideVisitNonce: Int,
-    slideProgress: Float,
-    vinylRotationDeg: Float,
-    resolvedArtistPhotos: Map<String, String>,
-    resolvedSongThumbs: Map<String, String>,
-    hoveredSongId: String?,
-    isExporting: Boolean,
-    exportStatus: String?,
-    onHoldChanged: (Boolean) -> Unit,
-    onTapLeft: () -> Unit,
-    onTapRight: () -> Unit,
-    onJumpSlide: (Int) -> Unit,
-    onRestart: () -> Unit,
-    onHoveredSongChanged: (RecapSongStat?) -> Unit,
-    onExportPoster: (YearlyRecapData) -> Unit,
-) {
-    val density = LocalDensity.current
-    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var slotVinylS4Rect by remember { mutableStateOf<Rect?>(null) }
-    var slotVinylS5Rect by remember { mutableStateOf<Rect?>(null) }
-    var slotArtistS6Rect by remember { mutableStateOf<Rect?>(null) }
-    var slotArtistS7Rect by remember { mutableStateOf<Rect?>(null) }
-
-    val vinylLeft = remember { Animatable(0f) }
-    val vinylTop = remember { Animatable(0f) }
-    val vinylSize = remember { Animatable(0f) }
-    val vinylAlpha = remember { Animatable(0f) }
-    var lastVinylSlide by remember { mutableIntStateOf(-1) }
-
-    val artistLeft = remember { Animatable(0f) }
-    val artistTop = remember { Animatable(0f) }
-    val artistSize = remember { Animatable(0f) }
-    val artistCornerPx = remember { Animatable(with(density) { 20.dp.toPx() }) }
-    val artistAlpha = remember { Animatable(0f) }
-    var lastArtistSlide by remember { mutableIntStateOf(-1) }
-
-    val coroutineScope = rememberCoroutineScope()
-
-    // Coordinate shared spinning vinyl morph across Slide 4 (idx 3) <-> Slide 5 (idx 4)
-    val showSharedVinyl = currentSlide == 3 || (currentSlide == 4 && recap.topSongs.isNotEmpty())
-    val targetVinylRect = when (currentSlide) {
-        3 -> slotVinylS4Rect
-        4 -> slotVinylS5Rect
-        else -> null
-    }
-    LaunchedEffect(currentSlide, targetVinylRect, showSharedVinyl) {
-        if (!showSharedVinyl) {
-            lastVinylSlide = currentSlide
-            vinylAlpha.animateTo(0f, tween(160))
-            return@LaunchedEffect
-        }
-        val rect = targetVinylRect ?: return@LaunchedEffect
-        val isMorphTransition = lastVinylSlide in 3..4 && lastVinylSlide != currentSlide && vinylAlpha.value > 0.1f
-        lastVinylSlide = currentSlide
-        if (isMorphTransition) {
-            val spec = tween<Float>(durationMillis = 620, easing = StoryEasing)
-            launch { vinylLeft.animateTo(rect.left, spec) }
-            launch { vinylTop.animateTo(rect.top, spec) }
-            launch { vinylSize.animateTo(rect.width, spec) }
-            launch { vinylAlpha.animateTo(1f, tween(200)) }
-        } else {
-            vinylLeft.snapTo(rect.left)
-            vinylTop.snapTo(rect.top)
-            vinylSize.snapTo(rect.width)
-            vinylAlpha.animateTo(1f, tween(240))
-        }
-    }
-
-    // Coordinate shared Artist #1 portrait shrink & corner circle morph across Slide 6 (idx 5) <-> Slide 7 (idx 6)
-    val showSharedArtist = currentSlide == 5 || (currentSlide == 6 && recap.topArtists.isNotEmpty())
-    val targetArtistRect = when (currentSlide) {
-        5 -> slotArtistS6Rect
-        6 -> slotArtistS7Rect
-        else -> null
-    }
-    val roundedSquarePx = with(density) { 20.dp.toPx() }
-    LaunchedEffect(currentSlide, targetArtistRect, showSharedArtist) {
-        if (!showSharedArtist) {
-            lastArtistSlide = currentSlide
-            artistAlpha.animateTo(0f, tween(160))
-            return@LaunchedEffect
-        }
-        val rect = targetArtistRect ?: return@LaunchedEffect
-        val targetCorner = if (currentSlide == 6) rect.width / 2f else roundedSquarePx
-        val isMorphTransition = lastArtistSlide in 5..6 && lastArtistSlide != currentSlide && artistAlpha.value > 0.1f
-        lastArtistSlide = currentSlide
-        if (isMorphTransition) {
-            val spec = tween<Float>(durationMillis = 620, easing = StoryEasing)
-            launch { artistLeft.animateTo(rect.left, spec) }
-            launch { artistTop.animateTo(rect.top, spec) }
-            launch { artistSize.animateTo(rect.width, spec) }
-            launch { artistCornerPx.animateTo(targetCorner, spec) }
-            launch { artistAlpha.animateTo(1f, tween(200)) }
-        } else {
-            artistLeft.snapTo(rect.left)
-            artistTop.snapTo(rect.top)
-            artistSize.snapTo(rect.width)
-            artistCornerPx.snapTo(targetCorner)
-            artistAlpha.animateTo(1f, tween(240))
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .width(cardWidth)
-            .height(cardHeight)
-            .clip(RoundedCornerShape(24.dp))
-            .background(cardBg)
-            .border(BorderStroke(1.dp, Color(0x26FFFFFF)), RoundedCornerShape(24.dp))
-            .onGloballyPositioned { cardCoords = it }
-            .pointerInput(currentSlide) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val downTime = System.currentTimeMillis()
-                    var triggeredHold = false
-                    val holdJob = coroutineScope.launch {
-                        delay(200L)
-                        triggeredHold = true
-                        onHoldChanged(true)
-                    }
-                    val up = waitForUpOrCancellation()
-                    holdJob.cancel()
-                    if (triggeredHold) {
-                        onHoldChanged(false)
-                    } else if (up != null && !down.isConsumed && !up.isConsumed) {
-                        val elapsed = System.currentTimeMillis() - downTime
-                        if (elapsed < 220L) {
-                            val ratioX = down.position.x / size.width.toFloat().coerceAtLeast(1f)
-                            if (ratioX < 0.30f) {
-                                onTapLeft()
-                            } else {
-                                onTapRight()
-                            }
-                        }
-                    }
-                }
-            },
-    ) {
-        // Slides content
-        AnimatedContent(
-                targetState = currentSlide,
-                transitionSpec = {
-                    fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(180, easing = FastOutSlowInEasing))
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) { slideIndex ->
-                when (slideIndex) {
-                    0 -> Slide1Intro(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                        onStart = onTapRight,
-                    )
-                    1 -> Slide2TotalMinutes(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                    )
-                    2 -> Slide3MonthlyBars(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                    )
-                    3 -> Slide4VinylSong(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                        vinylSize = (cardWidth * 0.54f).coerceIn(160.dp, 232.dp),
-                        onSlotPositioned = { coords ->
-                            cardCoords?.let { parent ->
-                                slotVinylS4Rect = parent.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        },
-                    )
-                    4 -> Slide5TopSongs(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                        vinylRotationDeg = vinylRotationDeg,
-                        resolvedSongThumbs = resolvedSongThumbs,
-                        hoveredSongId = hoveredSongId,
-                        onHoveredSongChanged = onHoveredSongChanged,
-                        onSlot1Positioned = { coords ->
-                            cardCoords?.let { parent ->
-                                slotVinylS5Rect = parent.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        },
-                    )
-                    5 -> Slide6ArtistSpotlight(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                        portraitSize = (cardWidth * 0.66f).coerceIn(176.dp, 272.dp),
-                        onSlotPositioned = { coords ->
-                            cardCoords?.let { parent ->
-                                slotArtistS6Rect = parent.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        },
-                    )
-                    6 -> Slide7TopArtists(
-                        recap = recap,
-                        resetKey = slideVisitNonce,
-                        resolvedArtistPhotos = resolvedArtistPhotos,
-                        onSlot1Positioned = { coords ->
-                            cardCoords?.let { parent ->
-                                slotArtistS7Rect = parent.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        },
-                    )
-                    else -> Slide8SummaryPoster(
-                        recap = recap,
-                        vinylRotationDeg = vinylRotationDeg,
-                        resolvedSongThumbs = resolvedSongThumbs,
-                        isExporting = isExporting,
-                        exportStatus = exportStatus,
-                        onExport = { onExportPoster(recap) },
-                        onRestart = onRestart,
-                    )
-                }
-            }
-
-            // Shared persistent spinning vinyl layer across Slide 4 <-> Slide 5
-            if (vinylAlpha.value > 0.01f && vinylSize.value > 1f) {
-                val topSong = recap.topSongs.firstOrNull()
-                val topCoverUrl = topSong?.let { s ->
-                    s.thumbnailUrl ?: resolvedSongThumbs["${s.title.lowercase()}|${s.artist.lowercase()}"]
-                }
-                val currentWidthDp = with(density) { vinylSize.value.toDp() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = vinylLeft.value.roundToInt(),
-                                y = vinylTop.value.roundToInt(),
-                            )
-                        }
-                        .size(currentWidthDp)
-                        .graphicsLayer { alpha = vinylAlpha.value },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    VinylRecordDisc(
-                        coverUrl = topCoverUrl,
-                        fallbackLetter = topSong?.title?.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
-                        rotationDeg = vinylRotationDeg,
-                        showTonearm = currentSlide == 3,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-
-            // Shared persistent Artist #1 portrait across Slide 6 <-> Slide 7
-            if (artistAlpha.value > 0.01f && artistSize.value > 1f) {
-                val topArtist = recap.topArtists.firstOrNull()
-                val photoUrl = topArtist?.let { a ->
-                    resolvedArtistPhotos[a.name.lowercase()] ?: a.photoUrl
-                }
-                val sizeDp = with(density) { artistSize.value.toDp() }
-                val cornerDp = with(density) { artistCornerPx.value.toDp() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = artistLeft.value.roundToInt(),
-                                y = artistTop.value.roundToInt(),
-                            )
-                        }
-                        .size(sizeDp)
-                        .clip(RoundedCornerShape(cornerDp))
-                        .background(Color(0xFF071E24))
-                        .graphicsLayer { alpha = artistAlpha.value },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PortraitImageWithFallback(
-                        imageUrl = photoUrl,
-                        fallbackName = topArtist?.name ?: "E",
-                        placeholderBg = Color(0xFF071E24),
-                        placeholderTextColor = RecapPalette.Lime,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-
-            // Top 8 slim floating story progress segments
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val trackColor = if (isLightSlide) Color(0x2E08090A) else Color(0x3DFFFFFF)
-                val fillColor = if (isLightSlide) Color(0xFF08090A) else Color.White
-                for (i in 0 until TOTAL_SLIDES) {
-                    val fillFraction = when {
-                        i < currentSlide -> 1f
-                        i == currentSlide -> slideProgress.coerceIn(0f, 1f)
-                        else -> 0f
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(10.dp)
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onJumpSlide(i) },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(trackColor),
-                        ) {
-                            if (fillFraction > 0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(fillFraction)
-                                        .clip(CircleShape)
-                                        .background(fillColor),
-                                )
-                            }
-                        }
-                    }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Slide1Intro(
-    recap: YearlyRecapData,
-    resetKey: Int,
-    onStart: () -> Unit,
-) {
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, resetKey) {
-        rise.snapTo(0f)
-        rise.animateTo(1f, tween(520, easing = RiseEasing))
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 46.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.graphicsLayer { alpha = rise.value },
-        ) {
-            EchoEqualizerMark(color = RecapPalette.Lime)
-            Text(
-                text = "Echo Recap",
-                color = DesktopColors.Mist,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.graphicsLayer {
-                alpha = rise.value
-                translationY = (1f - rise.value) * 28f
-            },
-        ) {
-            Text(
-                text = "${recap.year}",
-                color = RecapPalette.Lime,
-                fontSize = 80.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 76.sp,
-                letterSpacing = (-3.2).sp,
-            )
-            Text(
-                text = "Cerita musikmu bersama Echo.",
-                color = Color.White,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 35.sp,
-                letterSpacing = (-0.7).sp,
-            )
-            Text(
-                text = "${recap.year} berjalan begitu cepat, tapi musik selalu setia menemani setiap langkahmu. Yuk lihat perjalanan yang kamu putar sepanjang tahun.",
-                color = Color(0xFFC7CDD8),
-                fontSize = 14.5.sp,
-                lineHeight = 22.sp,
-            )
-        }
-
         Box(
-            modifier = Modifier.graphicsLayer {
-                alpha = rise.value
-                translationY = (1f - rise.value) * 18f
-            },
-        ) {
-            RecapPrimaryButton(
-                label = "Mulai Recap",
-                trailingArrow = true,
-                onClick = onStart,
-            )
-        }
-    }
-}
-
-@Composable
-private fun Slide2TotalMinutes(
-    recap: YearlyRecapData,
-    resetKey: Int,
-) {
-    val countProgress = remember { Animatable(0f) }
-    val riseProgress = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, recap.totalMinutes, resetKey) {
-        countProgress.snapTo(0f)
-        riseProgress.snapTo(0f)
-        launch { riseProgress.animateTo(1f, tween(540, easing = RiseEasing)) }
-        delay(140L)
-        launch { countProgress.animateTo(1f, tween(1200, easing = LinearEasing)) }
-    }
-
-    val t = countProgress.value.coerceIn(0f, 1f)
-    val easedVal = 1f - (1f - t).pow(2.4f)
-    val animatedMinutes = (recap.totalMinutes * easedVal).roundToInt()
-
-    // Balanced Top-Flow layout: raised higher with comfortable bottom breathing room
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 46.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.Top,
-    ) {
-        Text(
-            text = "Waktu yang Kamu Bagi",
-            color = RecapPalette.CreamLabel,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        Spacer(modifier = Modifier.height(34.dp))
-
-        Column(
-            modifier = Modifier.graphicsLayer {
-                alpha = riseProgress.value
-                translationY = (1f - riseProgress.value) * 24f
-            },
-        ) {
-            Text(
-                text = YearlyRecapAggregator.formatIndonesianNumber(animatedMinutes),
-                color = RecapPalette.CreamInk,
-                fontSize = 72.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 70.sp,
-                letterSpacing = (-2.8).sp,
-                maxLines = 1,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "menit penuh cerita.",
-                color = RecapPalette.CreamInk,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 29.sp,
-                letterSpacing = (-0.5).sp,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Makasih sudah terus pulang ke Echo tahun ini. Itu setara ${recap.totalHours} jam musik yang mengalir menjaga harimu tetap hangat.",
-                color = RecapPalette.CreamBody,
-                fontSize = 14.5.sp,
-                lineHeight = 22.sp,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(42.dp))
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = riseProgress.value
-                    translationY = (1f - riseProgress.value) * 20f
-                },
+                .fillMaxSize()
+                .background(EchoReplayPalette.CanvasVoid)
+                .focusRequester(focusRequester)
+                .focusable()
+                .onPreviewKeyEvent(keyHandler),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                MetricCell(
-                    label = "Hari terpanjangmu",
-                    value = recap.longestDayLabel,
-                    alignEnd = false,
-                    modifier = Modifier.weight(1f),
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sticky Horizontal Steam Replay Header Bar
+                ReplayStickyTopBar(
+                    year = activeRecap.year,
+                    onClose = ::handleCloseOverlay,
                 )
-                MetricCell(
-                    label = "Streak terlama",
-                    value = "${recap.longestStreakDays} hari",
-                    alignEnd = true,
-                    modifier = Modifier.weight(1f),
-                )
+
+                // Scrollable Widescreen Report Stage
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 84.dp),
+                        verticalArrangement = Arrangement.spacedBy(34.dp),
+                    ) {
+                        // 0. Seamless Steam-style Hero Stage merged directly into the 3x2 Highlights Bento Grid
+                        item(key = "hero_highlights") {
+                            ReplayHeroAndHighlightsStage(
+                                recap = activeRecap,
+                                resolvedThumbs = resolvedSongThumbs,
+                                activePreviewSongId = activePreviewSongId,
+                                isPreviewPlaying = isPreviewPlaying,
+                                heroIntroTriggered = heroIntroTriggered,
+                                onOpenShare = { showShareDialog = true },
+                                onHoverSong = ::updateHoveredSong,
+                                onClickSong = { song -> selectedDetailSong = song },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        // 1. Animated Milestone Progress Bars
+                        item(key = "milestones") {
+                            MilestonesSection(
+                                recap = activeRecap,
+                                animateTrigger = milestonesTriggered,
+                                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 24.dp),
+                            )
+                        }
+
+                        // 2. Interactive Donut Chart + Side Highlight Cards
+                        item(key = "donut") {
+                            PlayPatternDonutSection(
+                                slices = activeRecap.playPatternSlices,
+                                selectedIndex = selectedDonutIdx,
+                                onSelectIndex = { selectedDonutIdx = it },
+                                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 24.dp),
+                            )
+                        }
+
+                        // 3. Split Row: 4-Axis Radar + By The Numbers
+                        item(key = "radar_numbers") {
+                            RadarAndNumbersSplitSection(
+                                recap = activeRecap,
+                                animateTrigger = radarTriggered,
+                                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 24.dp),
+                            )
+                        }
+
+                        // 4. Intro Strip + Full-Bleed Steam-Sized Top 5 Songs Deep-Dive Spotlights
+                        item(key = "top_songs_intro") {
+                            TopSongsIntroDivider(
+                                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 24.dp),
+                            )
+                        }
+
+                        itemsIndexed(
+                            items = activeRecap.topSongs.take(5),
+                            key = { _, song -> "song_deep_dive_${song.songId}" },
+                        ) { index, song ->
+                            SongDeepDiveBanner(
+                                song = song,
+                                rank = index + 1,
+                                isVisible = triggeredDeepDiveIds[song.songId] == true,
+                                resolvedThumbs = resolvedSongThumbs,
+                                isPreviewPlaying = isPreviewPlaying && activePreviewSongId == song.songId,
+                                isPinned = pinnedPreviewSong?.songId == song.songId,
+                                onHoverChanged = { hovered -> updateHoveredSong(song, hovered) },
+                                onTogglePlay = { togglePinnedPreview(song) },
+                                onOpenDetail = { selectedDetailSong = song },
+                            )
+                        }
+
+                        // 5. Stacked Monthly Playtime Chart
+                        item(key = "monthly_stacked") {
+                            MonthlyStackedSection(
+                                recap = activeRecap,
+                                resolvedThumbs = resolvedSongThumbs,
+                                animateTrigger = stackedTriggered,
+                                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 24.dp),
+                            )
+                        }
+
+                        // 6. Peak Streak Spotlight + Timeline/Grid Explorer
+                        item(key = "streak_explorer") {
+                            StreakAndExplorerSection(
+                                recap = activeRecap,
+                                resolvedThumbs = resolvedSongThumbs,
+                                streakTriggered = streakTriggered,
+                                mode = explorerMode,
+                                onModeChange = { explorerMode = it },
+                                onHoverSong = ::updateHoveredSong,
+                                onClickSong = { song -> selectedDetailSong = song },
+                                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 24.dp),
+                            )
+                        }
+                    }
+
+                    VerticalScrollbar(
+                        adapter = rememberScrollbarAdapter(listState),
+                        style = ScrollbarStyle(
+                            minimalHeight = 40.dp,
+                            thickness = 8.dp,
+                            shape = RoundedCornerShape(4.dp),
+                            hoverDurationMillis = 250,
+                            unhoverColor = EchoReplayPalette.SurfaceSlate,
+                            hoverColor = EchoReplayPalette.AccentLime.copy(alpha = 0.72f),
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                    )
+                }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                MetricCell(
-                    label = "Lagu yang kamu putar",
-                    value = "${YearlyRecapAggregator.formatIndonesianNumber(recap.totalPlays)} kali",
-                    alignEnd = false,
-                    modifier = Modifier.weight(1f),
-                )
-                MetricCell(
-                    label = "Kamu selalu aktif",
-                    value = "${recap.activeDays} hari",
-                    alignEnd = true,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+
+            // Expanded Song Detail Modal (triggered by clicking Top 3 Bento cards or Explorer tiles)
+            SongDetailModal(
+                song = selectedDetailSong,
+                resolvedThumbs = resolvedSongThumbs,
+                isPreviewPlaying = selectedDetailSong != null &&
+                    selectedDetailSong?.songId == activePreviewSongId &&
+                    isPreviewPlaying,
+                onTogglePreview = ::togglePinnedPreview,
+                onDismiss = { selectedDetailSong = null },
+            )
+
+            // Steam-Style 3-Format Share Dialog
+            ShareRecapDialog(
+                visible = showShareDialog,
+                recap = activeRecap,
+                resolvedSongThumbs = resolvedSongThumbs,
+                onDismiss = { showShareDialog = false },
+            )
         }
     }
 }
 
 @Composable
-private fun MetricCell(
-    label: String,
-    value: String,
-    alignEnd: Boolean,
-    modifier: Modifier = Modifier,
+private fun ReplayStickyTopBar(
+    year: Int,
+    onClose: () -> Unit,
 ) {
-    Column(
-        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
-        modifier = modifier,
+    Surface(
+        color = EchoReplayPalette.SurfaceCarbon,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = label,
-            color = RecapPalette.CreamLabel,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = value,
-            color = RecapPalette.CreamInk,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun Slide3MonthlyBars(
-    recap: YearlyRecapData,
-    resetKey: Int,
-) {
-    val chartProgress = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, recap.totalListenedMs, resetKey) {
-        chartProgress.snapTo(0f)
-        // Wait for the slide crossfade to settle before raising the 12 monthly bars from baseline 0
-        delay(240L)
-        chartProgress.animateTo(1f, tween(durationMillis = 1550, easing = LinearEasing))
-    }
-
-    val maxMs = remember(recap.monthlyStats) {
-        recap.monthlyStats.maxOfOrNull { it.listenedMs }?.coerceAtLeast(1L) ?: 1L
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 24.dp, end = 24.dp, top = 46.dp, bottom = 38.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Ritme Dengarmu",
-                color = RecapPalette.Lime,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = recap.persona.headline,
-                color = RecapPalette.Cream,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 34.sp,
-                letterSpacing = (-0.7).sp,
-            )
-            Text(
-                text = recap.persona.description,
-                color = RecapPalette.EmeraldMint,
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Single clear clue directly above the bars (no extra "Puncak" chip)
-            Text(
-                text = "Total jam dengar per bulan",
-                color = RecapPalette.EmeraldMint,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-
-            BoxWithConstraints(
+        Column {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .height(60.dp)
+                    .padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start,
             ) {
-                val maxStemHeight = (maxHeight - 40.dp).coerceAtLeast(100.dp)
+                // Left back button + Brand cluster
                 Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    recap.monthlyStats.forEachIndexed { idx, stat ->
-                        MonthBarColumn(
-                            stat = stat,
-                            maxMs = maxMs,
-                            maxStemHeight = maxStemHeight,
-                            globalProgress = chartProgress.value,
-                            index = idx,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali (ESC)",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
+                    PlayingEqualizerBars(
+                        isPlaying = true,
+                        barColor = EchoReplayPalette.AccentLime,
+                        barWidth = 3.dp,
+                        maxHeight = 18.dp,
+                    )
+                    Text(
+                        text = "ECHO REPLAY $year",
+                        color = EchoReplayPalette.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                    )
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(EchoReplayPalette.BorderHairline),
+            )
         }
     }
 }
 
 @Composable
-private fun MonthBarColumn(
-    stat: MonthListeningStat,
-    maxMs: Long,
-    maxStemHeight: Dp,
-    globalProgress: Float,
-    index: Int,
+private fun rememberFadeInFromTopProgress(
+    visible: Boolean,
+    delayMillis: Int,
+    durationMillis: Int = 560,
+): Float {
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = durationMillis,
+            delayMillis = delayMillis,
+            easing = SteamReplayEasing,
+        ),
+    )
+    return progress
+}
+
+private fun Modifier.fadeInFromTop(
+    progress: Float,
+    offsetY: Dp = 24.dp,
+): Modifier = graphicsLayer {
+    val clamped = progress.coerceIn(0f, 1f)
+    alpha = clamped
+    translationY = -offsetY.toPx() * (1f - clamped)
+}
+
+@Composable
+private fun ReplayHeroAndHighlightsStage(
+    recap: YearlyRecapData,
+    resolvedThumbs: Map<String, String>,
+    activePreviewSongId: String?,
+    isPreviewPlaying: Boolean,
+    heroIntroTriggered: Boolean,
+    onOpenShare: () -> Unit,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClickSong: (RecapSongStat) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val startOffset = (index * 0.042f).coerceAtMost(0.48f)
-    val localRaw = ((globalProgress - startOffset) / 0.50f).coerceIn(0f, 1f)
-    val barScale = if (localRaw >= 1f) 1f else 1f - (1f - localRaw).pow(2.4f)
+    val mosaicSongs = recap.topSongs.ifEmpty { recap.allSongs }
 
-    val ratio = if (stat.listenedMs <= 0L) 0f else (stat.listenedMs.toFloat() / maxMs.toFloat()).coerceIn(0.05f, 1f)
-    val animatedHeight = if (stat.listenedMs <= 0L) 0.dp else (maxStemHeight * ratio * barScale).coerceAtLeast(3.dp)
-
-    val barColor = when {
-        stat.isPeak -> RecapPalette.Lime
-        stat.isSecondaryHigh -> RecapPalette.Cream
-        else -> RecapPalette.EmeraldBarNormal
-    }
-
-    val valueAlpha = ((localRaw - 0.30f) / 0.65f).coerceIn(0f, 1f)
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.Bottom,
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds(),
     ) {
-        Text(
-            text = stat.displayValue,
-            color = if (stat.isPeak) RecapPalette.Lime else RecapPalette.EmeraldMint,
-            fontSize = 9.5.sp,
-            lineHeight = 12.sp,
-            fontWeight = if (stat.isPeak) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .alpha(valueAlpha)
-                .padding(bottom = 4.dp),
-        )
-
+        // Full-bleed Steam-style angled mosaic backdrop seamlessly merging behind Hero + Bento Grid (no card/border)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(animatedHeight)
-                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
-                .background(barColor),
-        )
+                .height(660.dp)
+                .clipToBounds(),
+        ) {
+            if (mosaicSongs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            rotationZ = -10f
+                            scaleX = 1.24f
+                            scaleY = 1.24f
+                            alpha = 0.24f
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    for (col in 0 until 6) {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            for (row in 0 until 2) {
+                                val song = mosaicSongs[(col * 2 + row) % mosaicSongs.size]
+                                SongArtworkThumbnail(
+                                    song = song,
+                                    resolvedThumbs = resolvedThumbs,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                        .clip(DesktopRadii.Button),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
-        Spacer(modifier = Modifier.height(5.dp))
-
-        Text(
-            text = stat.shortLabel,
-            color = if (stat.isPeak) RecapPalette.Lime else RecapPalette.EmeraldMint.copy(alpha = 0.85f),
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
-            fontWeight = if (stat.isPeak) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-@Composable
-private fun Slide4VinylSong(
-    recap: YearlyRecapData,
-    resetKey: Int,
-    vinylSize: Dp,
-    onSlotPositioned: (LayoutCoordinates) -> Unit,
-) {
-    val song = recap.topSongs.firstOrNull()
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, resetKey) {
-        rise.snapTo(0f)
-        delay(120L)
-        rise.animateTo(1f, tween(520, easing = RiseEasing))
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 46.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "Lagu #1 Tahun Ini",
-            color = RecapPalette.TerracottaMuted,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        // Invisible slot positioned identically where the shared spinning vinyl docks
-        Box(
-            modifier = Modifier
-                .size(vinylSize)
-                .onGloballyPositioned(onSlotPositioned),
-        )
+            // Directional Steam olive-lime atmospheric wash fading seamlessly into CanvasVoid behind the Bento Grid
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.88f),
+                                Color(0xCC161E08),
+                                Color(0xB824330B),
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(1800f, 360f),
+                        ),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.52f to EchoReplayPalette.CanvasVoid.copy(alpha = 0.50f),
+                                0.86f to EchoReplayPalette.CanvasVoid.copy(alpha = 0.94f),
+                                1.0f to EchoReplayPalette.CanvasVoid,
+                            ),
+                        ),
+                    ),
+            )
+        }
 
         Column(
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.graphicsLayer {
-                alpha = rise.value
-                translationY = (1f - rise.value) * 22f
-            },
         ) {
-            Text(
-                text = song?.title ?: "Belum Ada Lagu",
-                color = RecapPalette.TerracottaCream,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 38.sp,
-                letterSpacing = (-1.0).sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (song != null) "${song.artist} · ${song.playCount} kali diputar" else "Putar lagu favoritmu di Echo",
-                color = RecapPalette.Lime,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Ada satu lagu yang tak pernah gagal memeluk harimu. Terima kasih sudah menjadikannya bagian dari ${recap.year}-mu.",
-                color = RecapPalette.TerracottaMuted,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
-                textAlign = TextAlign.Center,
+            // Borderless Hero Typography sitting directly on the seamless stage
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 54.dp, bottom = 44.dp, start = 28.dp, end = 34.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Echo Desktop",
+                    color = EchoReplayPalette.AccentLime,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "ECHO REPLAY ${recap.year}",
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = 82.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-2.2).sp,
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Button(
+                    onClick = onOpenShare,
+                    shape = DesktopRadii.Button,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EchoReplayPalette.AccentLime,
+                        contentColor = EchoReplayPalette.CanvasVoid,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Bagikan Replay", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                val headlineProgress = rememberFadeInFromTopProgress(
+                    visible = heroIntroTriggered,
+                    delayMillis = 160,
+                    durationMillis = 720,
+                )
+                val subtitleProgress = rememberFadeInFromTopProgress(
+                    visible = heroIntroTriggered,
+                    delayMillis = 400,
+                    durationMillis = 700,
+                )
+
+                Text(
+                    text = "Tahun ini, kamu menghabiskan ${YearlyRecapAggregator.formatHoursMinutes(recap.totalListenedMs)} mendengarkan musik di Echo...",
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fadeInFromTop(headlineProgress, offsetY = 28.dp),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Berikut beberapa sorotan musikmu sepanjang ${recap.year}...",
+                    color = EchoReplayPalette.TextSecondary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fadeInFromTop(subtitleProgress, offsetY = 24.dp),
+                )
+            }
+
+            // 3x2 Highlights Bento Grid seamlessly emerging from the hero backdrop
+            HighlightsBentoSection(
+                recap = recap,
+                resolvedThumbs = resolvedThumbs,
+                activePreviewSongId = activePreviewSongId,
+                isPreviewPlaying = isPreviewPlaying,
+                heroIntroTriggered = heroIntroTriggered,
+                onHoverSong = onHoverSong,
+                onClickSong = onClickSong,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 24.dp),
             )
         }
     }
 }
 
+/**
+ * 3x2 Steam Replay Highlights Bento Grid:
+ * Row 1: 3 stat cards (2 with signature -13 deg tilted numerals + faint grid lines).
+ * Row 2: 3 clickable Top Song capsules with hover preview & click-to-expand detail modal.
+ */
 @Composable
-private fun Slide5TopSongs(
+private fun HighlightsBentoSection(
     recap: YearlyRecapData,
-    resetKey: Int,
-    vinylRotationDeg: Float,
-    resolvedSongThumbs: Map<String, String>,
-    hoveredSongId: String?,
-    onHoveredSongChanged: (RecapSongStat?) -> Unit,
-    onSlot1Positioned: (LayoutCoordinates) -> Unit,
+    resolvedThumbs: Map<String, String>,
+    activePreviewSongId: String?,
+    isPreviewPlaying: Boolean,
+    heroIntroTriggered: Boolean,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClickSong: (RecapSongStat) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, resetKey) {
-        rise.snapTo(0f)
-        delay(160L)
-        rise.animateTo(1f, tween(780, easing = RiseEasing))
+    val row1CardProgress = List(3) { index ->
+        rememberFadeInFromTopProgress(
+            visible = heroIntroTriggered,
+            delayMillis = 680 + index * 190,
+            durationMillis = 740,
+        )
     }
 
-    val topSong = recap.topSongs.firstOrNull()
-    val otherSongs = recap.topSongs.drop(1)
-
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 46.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.Top,
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Lagu Teratas ${recap.year}",
-                color = RecapPalette.Lime,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
+        // Row 1: 3 Big Metric Bento Cards
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            // Card 1: Upright Songs Played + Steam-style top-left replay badge
+            TiltedBentoMetricCard(
+                heroValue = YearlyRecapAggregator.formatIndonesianNumber(recap.uniqueSongs),
+                heroLabel = "Lagu Diputar",
+                heroSubtitle = null,
+                tiltDeg = 0f,
+                bottomLeftVal = YearlyRecapAggregator.formatIndonesianNumber(recap.uniqueArtists),
+                bottomLeftLbl = "Artis Unik",
+                bottomRightVal = YearlyRecapAggregator.formatIndonesianNumber(recap.activeDays),
+                bottomRightLbl = "Hari Aktif",
+                cornerBrandTop = "Echo Desktop",
+                cornerBrandMain = "ECHO REPLAY ${recap.year}",
+                modifier = Modifier
+                    .weight(1f)
+                    .fadeInFromTop(row1CardProgress[0], offsetY = 36.dp),
             )
-            Text(
-                text = "Lima lagu yang paling tahu isi hatimu.",
-                color = RecapPalette.Cream,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 30.sp,
-                letterSpacing = (-0.5).sp,
+
+            // Card 2: Tilted Total Listening Hours
+            val durationVal = if (recap.totalHours >= 1) {
+                "${YearlyRecapAggregator.formatIndonesianNumber(recap.totalHours)} Jam"
+            } else {
+                "${recap.totalMinutes} Mnt"
+            }
+            TiltedBentoMetricCard(
+                heroValue = durationVal,
+                heroLabel = "Waktu Dengar",
+                heroSubtitle = null,
+                tiltDeg = -13f,
+                bottomLeftVal = YearlyRecapAggregator.formatIndonesianNumber(recap.totalPlays),
+                bottomLeftLbl = "Kali Diputar",
+                bottomRightVal = YearlyRecapAggregator.formatIndonesianNumber(recap.totalMinutes),
+                bottomRightLbl = "Total Menit",
+                modifier = Modifier
+                    .weight(1f)
+                    .fadeInFromTop(row1CardProgress[1], offsetY = 36.dp),
+            )
+
+            // Card 3: Tilted Longest Streak + Date Span
+            val streakRange = if (recap.streakSpotlight.days > 0) {
+                "${recap.streakSpotlight.startDateLabel} – ${recap.streakSpotlight.endDateLabel}"
+            } else {
+                "Belum ada streak"
+            }
+            TiltedBentoMetricCard(
+                heroValue = "${recap.longestStreakDays} Hari",
+                heroLabel = "Streak Terpanjang",
+                heroSubtitle = streakRange,
+                tiltDeg = -13f,
+                bottomLeftVal = "${recap.streakSpotlight.uniqueSongsInStreak}",
+                bottomLeftLbl = "Lagu di Streak",
+                bottomRightVal = recap.peakMonthIndex.let { idx ->
+                    if (idx in 0..11) YearlyRecapAggregator.MONTH_LABELS_ID[idx] else "—"
+                },
+                bottomRightLbl = "Bulan Puncak",
+                modifier = Modifier
+                    .weight(1f)
+                    .fadeInFromTop(row1CardProgress[2], offsetY = 36.dp),
             )
         }
 
-        Spacer(modifier = Modifier.height(26.dp))
-
-        if (topSong != null) {
+        // Row 2: Top 3 Song Capsules (hover preview + click to open Detail Modal)
+        val top3 = recap.topSongs.take(3)
+        if (top3.isNotEmpty()) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Dock slot for shrunk shared spinning vinyl
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .onGloballyPositioned(onSlot1Positioned),
+                top3.forEachIndexed { index, song ->
+                    val songCardProgress = rememberFadeInFromTopProgress(
+                        visible = heroIntroTriggered,
+                        delayMillis = 1280 + index * 190,
+                        durationMillis = 740,
+                    )
+                    BentoTopSongCard(
+                        song = song,
+                        resolvedThumbs = resolvedThumbs,
+                        isPlayingPreview = isPreviewPlaying && activePreviewSongId == song.songId,
+                        onHoverChanged = { hovered -> onHoverSong(song, hovered) },
+                        onClick = { onClickSong(song) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fadeInFromTop(songCardProgress, offsetY = 36.dp),
+                    )
+                }
+                repeat((3 - top3.size).coerceAtLeast(0)) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TiltedBentoMetricCard(
+    heroValue: String,
+    heroLabel: String,
+    heroSubtitle: String?,
+    tiltDeg: Float,
+    bottomLeftVal: String,
+    bottomLeftLbl: String,
+    bottomRightVal: String,
+    bottomRightLbl: String,
+    cornerBrandTop: String? = null,
+    cornerBrandMain: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = DesktopRadii.Card,
+        color = Color(0xFF0C1006),
+        border = BorderStroke(1.dp, EchoReplayPalette.OliveCardBorder),
+        modifier = modifier.height(380.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF2B3A10),
+                            Color(0xFF151E09),
+                            Color(0xFF0A0C06),
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(980f, 980f),
+                    ),
                 )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer { alpha = rise.value },
-                ) {
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                EchoReplayPalette.AccentLime.copy(alpha = 0.16f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.85f, size.height * 0.16f),
+                            radius = size.width * 0.78f,
+                        ),
+                    )
+                    if (tiltDeg == 0f) {
+                        val center = Offset(size.width * 0.5f, size.height * 0.44f)
+                        listOf(0.20f, 0.34f, 0.48f).forEach { factor ->
+                            drawCircle(
+                                color = EchoReplayPalette.AccentLime.copy(alpha = 0.07f),
+                                radius = size.minDimension * factor,
+                                center = center,
+                                style = Stroke(width = 1.8.dp.toPx()),
+                            )
+                        }
+                    }
+                    // Subtle tilted square grid matching Steam Replay's bento card backdrop
+                    rotate(degrees = if (tiltDeg != 0f) tiltDeg else -8f) {
+                        val step = 64.dp.toPx()
+                        var x = -size.width
+                        while (x < size.width * 2f) {
+                            drawLine(
+                                color = Color(0x13FFFFFF),
+                                start = Offset(x, -size.height),
+                                end = Offset(x, size.height * 2f),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            x += step
+                        }
+                        var y = -size.height
+                        while (y < size.height * 2f) {
+                            drawLine(
+                                color = Color(0x13FFFFFF),
+                                start = Offset(-size.width, y),
+                                end = Offset(size.width * 2f, y),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            y += step
+                        }
+                    }
+                }
+                .padding(26.dp),
+        ) {
+            if (!cornerBrandTop.isNullOrBlank() && !cornerBrandMain.isNullOrBlank()) {
+                Column(modifier = Modifier.align(Alignment.TopStart)) {
                     Text(
-                        text = "#1",
-                        color = RecapPalette.Lime,
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = cornerBrandTop,
+                        color = EchoReplayPalette.AccentLime,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                     Text(
-                        text = topSong.title,
-                        color = Color.White,
-                        fontSize = 19.sp,
-                        lineHeight = 23.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${topSong.artist} · ${topSong.playCount}x diputar",
-                        color = RecapPalette.CharcoalSub,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = cornerBrandMain,
+                        color = EchoReplayPalette.TextPrimary,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.4).sp,
                     )
                 }
             }
-        } else {
-            Text(
-                text = "Putar lagu favoritmu minimal 30 detik untuk mulai mencatat Top 5 lagumu tahun ini.",
-                color = RecapPalette.CharcoalSub,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Songs #2 - #5: Clean typography at rest; smooth hover transitions into #1 vinyl + text layout
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            otherSongs.forEachIndexed { idx, song ->
-                val delayStart = (idx + 1) * 0.14f
-                val localT = ((rise.value - delayStart) / 0.55f).coerceIn(0f, 1f)
-                val coverUrl = song.thumbnailUrl ?: resolvedSongThumbs["${song.title.lowercase()}|${song.artist.lowercase()}"]
-                HoverableTopSongRow(
-                    song = song,
-                    coverUrl = coverUrl,
-                    vinylRotationDeg = vinylRotationDeg,
-                    onHoverChanged = { hovered ->
-                        if (hovered) {
-                            onHoveredSongChanged(song)
-                        } else if (hoveredSongId == song.songId) {
-                            onHoveredSongChanged(null)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = localT
-                            translationY = (1f - localT) * 18f
-                        },
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 44.dp)
+                    .graphicsLayer { rotationZ = tiltDeg },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = heroValue,
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = if (tiltDeg != 0f) 68.sp else 86.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-1.5).sp,
+                    textAlign = TextAlign.Center,
                 )
+                Text(
+                    text = heroLabel,
+                    color = EchoReplayPalette.AccentLime,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                if (!heroSubtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = heroSubtitle,
+                        color = EchoReplayPalette.TextSecondary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = bottomLeftVal,
+                        color = EchoReplayPalette.TextPrimary,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = bottomLeftLbl,
+                        color = EchoReplayPalette.TextMuted,
+                        fontSize = 14.sp,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = bottomRightVal,
+                        color = EchoReplayPalette.TextPrimary,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = bottomRightLbl,
+                        color = EchoReplayPalette.TextMuted,
+                        fontSize = 14.sp,
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun HoverableTopSongRow(
+private fun BentoTopSongCard(
     song: RecapSongStat,
-    coverUrl: String?,
-    vinylRotationDeg: Float,
+    resolvedThumbs: Map<String, String>,
+    isPlayingPreview: Boolean,
     onHoverChanged: (Boolean) -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    LaunchedEffect(isHovered) {
+    LaunchedEffect(isHovered, song.songId) {
         onHoverChanged(isHovered)
     }
     DisposableEffect(song.songId) {
-        onDispose {
-            onHoverChanged(false)
-        }
+        onDispose { onHoverChanged(false) }
     }
-    val hoverT by animateFloatAsState(
-        targetValue = if (isHovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 320, easing = StoryEasing),
+    val imageScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.09f else 1f,
+        animationSpec = tween(durationMillis = 520, easing = SteamReplayEasing),
     )
+    val scrimTopAlpha by animateFloatAsState(if (isHovered) 0.10f else 0.34f, tween(480, easing = SteamReplayEasing))
+    val scrimMidAlpha by animateFloatAsState(if (isHovered) 0.34f else 0.68f, tween(480, easing = SteamReplayEasing))
+    val scrimBotAlpha by animateFloatAsState(if (isHovered) 0.78f else 0.94f, tween(480, easing = SteamReplayEasing))
+    val fogAlpha by animateFloatAsState(if (isHovered) 0.15f else 0.38f, tween(480, easing = SteamReplayEasing))
+    val yellowFog = EchoReplayPalette.AccentLime
 
-    val vinylAlpha = ((hoverT - 0.10f) / 0.90f).coerceIn(0f, 1f)
-    val rankColor = lerp(DesktopColors.Fog, RecapPalette.Lime, hoverT)
-    val titleColor = lerp(RecapPalette.Cream, Color.White, hoverT)
-    val subtitleColor = lerp(RecapPalette.CharcoalRowSub, RecapPalette.CharcoalSub, hoverT)
-
-    Box(
+    Surface(
+        shape = DesktopRadii.Card,
+        color = EchoReplayPalette.SurfaceObsidian,
+        border = BorderStroke(
+            width = 1.dp,
+            color = EchoReplayPalette.BorderHairline,
+        ),
         modifier = modifier
-            .height(58.dp)
-            .hoverable(interactionSource),
+            .height(380.dp)
+            .hoverable(interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
     ) {
-        // Spinning vinyl record fades in on the left when hovered (matching #1's 48.dp slot)
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(48.dp)
-                .graphicsLayer {
-                    alpha = vinylAlpha
-                    val scale = 0.86f + 0.14f * vinylAlpha
-                    scaleX = scale
-                    scaleY = scale
-                },
-        ) {
-            VinylRecordDisc(
-                coverUrl = coverUrl,
-                fallbackLetter = song.title.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
-                rotationDeg = vinylRotationDeg,
-                showTonearm = false,
-                modifier = Modifier.fillMaxSize(),
+        Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+            SongArtworkThumbnail(
+                song = song,
+                resolvedThumbs = resolvedThumbs,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = imageScale
+                        scaleY = imageScale
+                    },
             )
-        }
 
-        // Rank badge smoothly moves from inline left (0, 10) -> directly above title (62, 0) like #1
-        Text(
-            text = "#${song.rank}",
-            color = rankColor,
-            fontSize = lerp(13f, 11.5f, hoverT).sp,
-            lineHeight = 14.sp,
-            fontWeight = if (hoverT > 0.5f) FontWeight.Bold else FontWeight.SemiBold,
-            modifier = Modifier.offset(
-                x = lerp(0f, 62f, hoverT).dp,
-                y = lerp(10f, 0f, hoverT).dp,
-            ),
-        )
-
-        // Title + Artist smoothly glides from (28, 6) -> (62, 14) matching #1 exact alignment
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = lerp(28f, 62f, hoverT).dp,
-                    top = lerp(6f, 14f, hoverT).dp,
-                    end = lerp(42f, 0f, hoverT).dp,
-                ),
-        ) {
-            Text(
-                text = song.title,
-                color = titleColor,
-                fontSize = lerp(17.5f, 19f, hoverT).sp,
-                lineHeight = 23.sp,
-                fontWeight = if (hoverT > 0.5f) FontWeight.Bold else FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                EchoReplayPalette.CanvasVoid.copy(alpha = scrimTopAlpha),
+                                EchoReplayPalette.CanvasVoid.copy(alpha = scrimMidAlpha),
+                                EchoReplayPalette.CanvasVoid.copy(alpha = scrimBotAlpha),
+                            ),
+                        ),
+                    ),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+
+            // Yellow fog mist (stronger at idle, fades smoothly on hover)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    yellowFog.copy(alpha = fogAlpha * 0.45f),
+                                    yellowFog.copy(alpha = fogAlpha),
+                                ),
+                            ),
+                        )
+                    },
+            )
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = song.title,
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = 31.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.6).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
                 Text(
                     text = song.artist,
-                    color = subtitleColor,
-                    fontSize = lerp(12.5f, 13f, hoverT).sp,
-                    lineHeight = 17.sp,
+                    color = EchoReplayPalette.TextSecondary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (hoverT > 0.01f) {
-                    Text(
-                        text = " · ${song.playCount}x diputar",
-                        color = subtitleColor,
-                        fontSize = lerp(12.5f, 13f, hoverT).sp,
-                        lineHeight = 17.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.graphicsLayer { alpha = hoverT },
-                    )
-                }
-            }
-        }
-
-        // Right-aligned compact play count fades out smoothly as inline subtitle appears
-        Text(
-            text = "${song.playCount}x",
-            color = DesktopColors.Mist,
-            fontSize = 13.sp,
-            lineHeight = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 10.dp)
-                .graphicsLayer { alpha = 1f - hoverT },
-        )
-    }
-}
-
-@Composable
-private fun Slide6ArtistSpotlight(
-    recap: YearlyRecapData,
-    resetKey: Int,
-    portraitSize: Dp,
-    onSlotPositioned: (LayoutCoordinates) -> Unit,
-) {
-    val topArtist = recap.topArtists.firstOrNull()
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, resetKey) {
-        rise.snapTo(0f)
-        delay(120L)
-        rise.animateTo(1f, tween(520, easing = RiseEasing))
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 46.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "Artis #1 Tahun Ini",
-            color = RecapPalette.Lime,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        // Dock slot for persistent shared Artist #1 portrait
-        Box(
-            modifier = Modifier
-                .size(portraitSize)
-                .onGloballyPositioned(onSlotPositioned),
-        )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.graphicsLayer {
-                alpha = rise.value
-                translationY = (1f - rise.value) * 22f
-            },
-        ) {
-            Text(
-                text = topArtist?.name ?: "Belum Ada Artis",
-                color = Color.White,
-                fontSize = 36.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 40.sp,
-                letterSpacing = (-1.1).sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (topArtist != null) {
-                Text(
-                    text = "${topArtist.playCount} putar · ${YearlyRecapAggregator.formatHoursMinutes(topArtist.totalListenedMs)} · ${topArtist.uniqueTrackCount} lagu",
-                    color = RecapPalette.Lime,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Dari ratusan suara yang lewat sepanjang ${recap.year}, ${topArtist?.name ?: "musik favoritmu"} yang paling sering kamu cari saat butuh teman bercerita.",
-                color = RecapPalette.TealMuted,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
 
-@Composable
-private fun Slide7TopArtists(
-    recap: YearlyRecapData,
-    resetKey: Int,
-    resolvedArtistPhotos: Map<String, String>,
-    onSlot1Positioned: (LayoutCoordinates) -> Unit,
-) {
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(recap.year, recap.isSampleData, resetKey) {
-        rise.snapTo(0f)
-        delay(160L)
-        rise.animateTo(1f, tween(780, easing = RiseEasing))
-    }
+                Spacer(modifier = Modifier.height(22.dp))
 
-    val topArtist = recap.topArtists.firstOrNull()
-    val otherArtists = recap.topArtists.drop(1)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 26.dp, end = 26.dp, top = 46.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.Top,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Artis Teratas ${recap.year}",
-                color = RecapPalette.LimeInkSecondary,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Lima musisi yang menjaga harimu utuh.",
-                color = RecapPalette.CreamInk,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 29.sp,
-                letterSpacing = (-0.6).sp,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        if (topArtist != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-            ) {
-                // Dock slot for shrunk & circle-morphed Artist #1 portrait
-                Box(
-                    modifier = Modifier
-                        .size(74.dp)
-                        .onGloballyPositioned(onSlot1Positioned),
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer { alpha = rise.value },
-                ) {
-                    Text(
-                        text = "#1",
-                        color = RecapPalette.LimeInkSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = topArtist.name,
-                        color = RecapPalette.CreamInk,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${topArtist.playCount} putar · ${YearlyRecapAggregator.formatHoursMinutes(topArtist.totalListenedMs, shortMinuteSuffix = true)}",
-                        color = RecapPalette.LimeInkSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        } else {
-            Text(
-                text = "Putar lagu favoritmu di Echo untuk melihat 5 musisi teratasmu tahun ini.",
-                color = RecapPalette.LimeInkSecondary,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 2x2 Artist Photo Grid (#2 - #5 ALL with real portrait photos / crisp fallback)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val rows = otherArtists.chunked(2)
-            rows.forEachIndexed { rowIdx, rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    rowItems.forEachIndexed { colIdx, artist ->
-                        val animOffset = (rowIdx * 2 + colIdx) * 0.12f
-                        val localT = ((rise.value - animOffset) / 0.6f).coerceIn(0f, 1f)
-                        val photo = resolvedArtistPhotos[artist.name.lowercase()] ?: artist.photoUrl
-                        ArtistPortraitTile(
-                            artist = artist,
-                            photoUrl = photo,
-                            modifier = Modifier
-                                .weight(1f)
-                                .graphicsLayer {
-                                    alpha = localT
-                                    translationY = (1f - localT) * 18f
-                                },
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = formatPctLabel(song.sharePct),
+                            color = yellowFog,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = "Waktu Dengar",
+                            color = EchoReplayPalette.TextBone,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = YearlyRecapAggregator.formatIndonesianNumber(song.playCount),
+                            color = EchoReplayPalette.TextPrimary,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = "Kali Diputar",
+                            color = EchoReplayPalette.TextBone,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
             }
@@ -1860,481 +1279,1402 @@ private fun Slide7TopArtists(
 }
 
 @Composable
-private fun ArtistPortraitTile(
-    artist: RecapArtistStat,
-    photoUrl: String?,
+private fun MilestonesSection(
+    recap: YearlyRecapData,
+    animateTrigger: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(RecapPalette.LimeTile)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(
+        shape = DesktopRadii.Card,
+        color = EchoReplayPalette.OliveBackdrop,
+        border = BorderStroke(1.dp, EchoReplayPalette.OliveCardBorder),
+        modifier = modifier,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
+        Column(
+            modifier = Modifier.padding(horizontal = 44.dp, vertical = 38.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            PortraitImageWithFallback(
-                imageUrl = photoUrl,
-                fallbackName = artist.name,
-                placeholderBg = RecapPalette.CreamInk,
-                placeholderTextColor = RecapPalette.Lime,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape),
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 10.dp),
+            ) {
+                Text(
+                    text = "Perjalanan Dengar ${recap.year}",
+                    color = Color.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.6).sp,
+                )
+                Text(
+                    text = "Lihat bagaimana riwayat dengarmu sepanjang tahun ini",
+                    color = EchoReplayPalette.TextSecondary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            MilestoneProgressBarRow(
+                icon = Icons.Default.MusicNote,
+                prefixText = "Kamu memutar",
+                targetValue = recap.uniqueSongs,
+                unitSuffix = "lagu berbeda",
+                fillFraction = (recap.uniqueSongs.toFloat() / 360f).coerceIn(0.06f, 1f),
+                markerFraction = 0.50f,
+                markerLabel = "Target eksplorasi: 150 lagu",
+                animateTrigger = animateTrigger,
+                accentColor = EchoReplayPalette.AccentLime,
+                animationDelayMs = 0,
             )
-            Text(
-                text = "#${artist.rank}",
-                color = RecapPalette.LimeInkSecondary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
+
+            val hoursDisplay = recap.totalHours.coerceAtLeast(1)
+            MilestoneProgressBarRow(
+                icon = Icons.Default.Headphones,
+                prefixText = "Total mendengarkan sekitar",
+                targetValue = hoursDisplay,
+                unitSuffix = "jam (${YearlyRecapAggregator.formatIndonesianNumber(recap.totalMinutes)} mnt)",
+                fillFraction = (recap.totalHours.toFloat() / 180f).coerceIn(0.06f, 1f),
+                markerFraction = 0.50f,
+                markerLabel = "Rata-rata ${recap.avgMinutesPerActiveDay} mnt / hari aktif",
+                animateTrigger = animateTrigger,
+                accentColor = EchoReplayPalette.AccentLime,
+                animationDelayMs = 180,
             )
-        }
-        Column {
-            Text(
-                text = artist.name,
-                color = RecapPalette.CreamInk,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${artist.playCount} putar · ${YearlyRecapAggregator.formatHoursMinutes(artist.totalListenedMs, shortMinuteSuffix = true)}",
-                color = RecapPalette.LimeInkSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+
+            MilestoneProgressBarRow(
+                icon = Icons.Default.CalendarMonth,
+                prefixText = "Streak terpanjangmu adalah",
+                targetValue = recap.longestStreakDays,
+                unitSuffix = "hari beruntun",
+                fillFraction = (recap.longestStreakDays.toFloat() / 30f).coerceIn(0.06f, 1f),
+                markerFraction = 0.50f,
+                markerLabel = "Hari terlama: ${recap.longestDayLabel}",
+                animateTrigger = animateTrigger,
+                accentColor = EchoReplayPalette.AccentLime,
+                animationDelayMs = 360,
             )
         }
     }
 }
 
 @Composable
-private fun Slide8SummaryPoster(
-    recap: YearlyRecapData,
-    vinylRotationDeg: Float,
-    resolvedSongThumbs: Map<String, String>,
-    isExporting: Boolean,
-    exportStatus: String?,
-    onExport: () -> Unit,
-    onRestart: () -> Unit,
+private fun PlayPatternDonutSection(
+    slices: List<PlayPatternSlice>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val topSong = recap.topSongs.firstOrNull()
-    val topCoverUrl = topSong?.let { s ->
-        s.thumbnailUrl ?: resolvedSongThumbs["${s.title.lowercase()}|${s.artist.lowercase()}"]
-    }
+    if (slices.isEmpty()) return
+    val activeIdx = selectedIndex.coerceIn(0, slices.lastIndex)
+    val activeSlice = slices[activeIdx]
+    val activeColor = donutSliceColor(activeIdx)
+    val isDarkInkOnFill = activeColor == EchoReplayPalette.AccentLime || activeColor == EchoReplayPalette.AccentTeal
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 24.dp, end = 24.dp, top = 42.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+    Surface(
+        shape = DesktopRadii.Card,
+        color = EchoReplayPalette.SurfaceCarbon,
+        border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+        modifier = modifier,
     ) {
-        // Editorial summary poster frame
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(RecapPalette.Carbon)
-                .border(BorderStroke(1.dp, Color(0xFF23252A)), RoundedCornerShape(18.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 40.dp, vertical = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EchoEqualizerMark(color = RecapPalette.Lime, barWidth = 3.dp, totalHeight = 14.dp)
-                    Text(
-                        text = "Echo Recap ${recap.year}",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                if (recap.isSampleData) {
-                    Text(
-                        text = "CONTOH",
-                        color = RecapPalette.Lime,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+            Column {
+                Text(
+                    text = "Pola Putar Lagumu",
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.5).sp,
+                )
+                Text(
+                    text = "Arahkan kursor ke segmen grafik untuk melihat perbandingan lagu andalan vs eksplorasi baru",
+                    color = EchoReplayPalette.TextSecondary,
+                    fontSize = 15.sp,
+                )
             }
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(34.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                VinylRecordDisc(
-                    coverUrl = topCoverUrl,
-                    fallbackLetter = topSong?.title?.firstOrNull()?.uppercaseChar()?.toString() ?: "E",
-                    rotationDeg = vinylRotationDeg,
-                    showTonearm = false,
-                    modifier = Modifier.size(56.dp),
+                InteractivePlayPatternDonut(
+                    slices = slices,
+                    selectedIndex = activeIdx,
+                    onSelectIndex = onSelectIndex,
                 )
+
+                // Linked 2-Box Steam Comparison Callout (Filled Solid Box + Dashed Outline Box)
+                AnimatedContent(
+                    targetState = activeIdx to activeSlice,
+                    transitionSpec = { fadeIn(tween(340, easing = SteamReplayEasing)) togetherWith fadeOut(tween(240)) },
+                    modifier = Modifier.weight(1f),
+                ) { (idx, slice) ->
+                    val sliceColor = donutSliceColor(idx)
+                    val darkText = sliceColor == EchoReplayPalette.AccentLime || sliceColor == EchoReplayPalette.AccentTeal
+                    val primaryInk = if (darkText) EchoReplayPalette.CanvasVoid else EchoReplayPalette.TextPrimary
+                    val secondaryInk = if (darkText) EchoReplayPalette.CanvasVoid.copy(alpha = 0.82f) else EchoReplayPalette.TextSecondary
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        // Left Filled Highlight Box
+                        Surface(
+                            shape = DesktopRadii.Button,
+                            color = sliceColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(220.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = formatPctLabel(slice.sharePct),
+                                    color = primaryInk,
+                                    fontSize = 52.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Column {
+                                    Text(
+                                        text = slice.label,
+                                        color = primaryInk,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = slice.description,
+                                        color = secondaryInk,
+                                        fontSize = 14.sp,
+                                        lineHeight = 19.sp,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Right Dashed-Outline Context Box (matching Steam's dotted comparison box)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(220.dp)
+                                .clip(DesktopRadii.Button)
+                                .background(EchoReplayPalette.SurfaceObsidian)
+                                .drawBehind {
+                                    drawRoundRect(
+                                        color = sliceColor.copy(alpha = 0.78f),
+                                        style = Stroke(
+                                            width = 2.dp.toPx(),
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                                        ),
+                                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                                    )
+                                }
+                                .padding(24.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = YearlyRecapAggregator.formatHoursMinutes(
+                                        slice.totalListenedMs,
+                                        shortMinuteSuffix = true,
+                                    ),
+                                    color = sliceColor,
+                                    fontSize = 40.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Column {
+                                    Text(
+                                        text = slice.secondaryTitle,
+                                        color = EchoReplayPalette.TextPrimary,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = slice.secondaryDetail,
+                                        color = EchoReplayPalette.TextSecondary,
+                                        fontSize = 14.sp,
+                                        lineHeight = 19.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarAndNumbersSplitSection(
+    recap: YearlyRecapData,
+    animateTrigger: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        // Left: 4-Axis Radar ("You are what you Play" -> "Ritme Waktu Dengar")
+        Surface(
+            shape = DesktopRadii.Card,
+            color = EchoReplayPalette.SurfaceCarbon,
+            border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+            modifier = Modifier.weight(1f),
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
                 Column {
                     Text(
-                        text = "${YearlyRecapAggregator.formatIndonesianNumber(recap.totalMinutes)} mnt",
-                        color = RecapPalette.Lime,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = "Ritme Waktu Dengar",
+                        color = EchoReplayPalette.TextPrimary,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Black,
                         letterSpacing = (-0.5).sp,
                     )
                     Text(
-                        text = "${YearlyRecapAggregator.formatIndonesianNumber(recap.totalPlays)} putar · ${recap.activeDays} hari aktif",
-                        color = DesktopColors.Fog,
-                        fontSize = 11.5.sp,
+                        text = "Distribusi waktu paling sering kamu memutar musik di Echo",
+                        color = EchoReplayPalette.TextSecondary,
+                        fontSize = 14.5.sp,
                     )
                 }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ListeningRhythmRadarChart(
+                    distribution = recap.timeOfDay,
+                    animateTrigger = animateTrigger,
+                )
+
+                Surface(
+                    shape = DesktopRadii.Button,
+                    color = EchoReplayPalette.SurfaceObsidian,
+                    border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = recap.persona.headline,
+                            color = EchoReplayPalette.AccentLime,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = recap.persona.description,
+                            color = EchoReplayPalette.TextSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right: "Dalam Angka" Dotted-Leader Telemetry Table (Steam's "By the Numbers")
+        Surface(
+            shape = DesktopRadii.Card,
+            color = EchoReplayPalette.SurfaceCarbon,
+            border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+            modifier = Modifier.weight(1f),
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column {
                     Text(
-                        text = "Lagu Teratas",
-                        color = RecapPalette.Lime,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = "Dalam Angka",
+                        color = EchoReplayPalette.TextPrimary,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.5).sp,
                     )
-                    if (recap.topSongs.isEmpty()) {
-                        Text(
-                            text = "—",
-                            color = DesktopColors.Fog,
-                            fontSize = 11.5.sp,
-                        )
-                    } else {
-                        recap.topSongs.forEachIndexed { idx, song ->
-                            Text(
-                                text = "${idx + 1}. ${song.title}",
-                                color = if (idx == 0) Color.White else DesktopColors.Mist,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Ringkasan metrik pendengaranmu tahun ${recap.year}",
+                        color = EchoReplayPalette.TextSecondary,
+                        fontSize = 14.5.sp,
+                    )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Artis Teratas",
-                        color = RecapPalette.Lime,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (recap.topArtists.isEmpty()) {
-                        Text(
-                            text = "—",
-                            color = DesktopColors.Fog,
-                            fontSize = 11.5.sp,
+
+                val rows = listOf(
+                    "Total Lagu Unik" to YearlyRecapAggregator.formatIndonesianNumber(recap.uniqueSongs),
+                    "Total Artis Unik" to YearlyRecapAggregator.formatIndonesianNumber(recap.uniqueArtists),
+                    "Total Pemutaran" to YearlyRecapAggregator.formatIndonesianNumber(recap.totalPlays),
+                    "Hari Aktif Mendengar" to "${YearlyRecapAggregator.formatIndonesianNumber(recap.activeDays)} hari",
+                    "Mulai Aktif di Bulan" to recap.firstActiveMonthLabel,
+                    "Hari Paling Lama" to recap.longestDayLabel,
+                    "Rata-rata / Hari Aktif" to "${recap.avgMinutesPerActiveDay} mnt",
+                    "Artis #1 Tahun Ini" to (recap.topArtists.firstOrNull()?.name ?: "—"),
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    rows.forEachIndexed { idx, (label, value) ->
+                        DottedLeaderStatRow(
+                            label = label,
+                            value = value,
+                            accent = idx == 0 || idx == 7,
                         )
-                    } else {
-                        recap.topArtists.forEachIndexed { idx, artist ->
-                            Text(
-                                text = "${idx + 1}. ${artist.name}",
-                                color = if (idx == 0) Color.White else DesktopColors.Mist,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
             }
+        }
+    }
+}
 
+@Composable
+private fun DottedLeaderStatRow(
+    label: String,
+    value: String,
+    accent: Boolean = false,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = EchoReplayPalette.TextSecondary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+                .height(2.dp)
+                .drawBehind {
+                    drawLine(
+                        color = EchoReplayPalette.BorderActive,
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 5f), 0f),
+                    )
+                },
+        )
+        Text(
+            text = value,
+            color = if (accent) EchoReplayPalette.AccentLime else EchoReplayPalette.TextPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
+@Composable
+private fun TopSongsIntroDivider(
+    modifier: Modifier = Modifier,
+) {
+    // Section Intro Divider matching Steam Replay 00:32
+    Surface(
+        shape = DesktopRadii.Card,
+        color = EchoReplayPalette.SurfaceObsidian,
+        border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 36.dp, horizontal = 28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                text = "Terima kasih sudah tumbuh dan melewati ${recap.year} bersama Echo. Sampai jumpa di nada-nada baru tahun depan.",
-                color = Color(0xFF9AA0AA),
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
+                text = "Mari lihat lebih dekat lagu-lagu teratasmu...",
+                color = EchoReplayPalette.TextPrimary,
+                fontSize = 31.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.6).sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SongDeepDiveBanner(
+    song: RecapSongStat,
+    rank: Int,
+    isVisible: Boolean,
+    resolvedThumbs: Map<String, String>,
+    isPreviewPlaying: Boolean,
+    isPinned: Boolean,
+    onHoverChanged: (Boolean) -> Unit,
+    onTogglePlay: () -> Unit,
+    onOpenDetail: () -> Unit,
+) {
+    val accent = songAccentColor(song.colorSlotIndex)
+    val artUrl = resolveSongArtworkUrl(song, resolvedThumbs)
+    val firstMonthName = if (song.firstPlayedMonthIndex in 0..11) {
+        YearlyRecapAggregator.MONTH_FULL_LABELS_ID[song.firstPlayedMonthIndex]
+    } else {
+        "Tahun Ini"
+    }
+    val isOddRank = rank % 2 == 1
+    val contentAlignment = if (isOddRank) Alignment.Start else Alignment.End
+    val textAlign = if (isOddRank) TextAlign.Start else TextAlign.End
+    val titleShadow = Shadow(
+        color = Color(0xD9000000),
+        offset = Offset(0f, 4f),
+        blurRadius = 18f,
+    )
+    val bodyShadow = Shadow(
+        color = Color(0xC0000000),
+        offset = Offset(0f, 2f),
+        blurRadius = 10f,
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    LaunchedEffect(isHovered, song.songId) {
+        onHoverChanged(isHovered)
+    }
+    DisposableEffect(song.songId) {
+        onDispose { onHoverChanged(false) }
+    }
+
+    val entranceProgress by animateFloatAsState(
+        targetValue = if (isVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 1450, easing = SteamReplayEasing),
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 660.dp)
+            .graphicsLayer {
+                val p = entranceProgress.coerceIn(0f, 1f)
+                val s = 0.86f + 0.14f * p
+                scaleX = s
+                scaleY = s
+                alpha = p
+            }
+            .clipToBounds()
+            .background(EchoReplayPalette.CanvasVoid)
+            .hoverable(interactionSource),
+    ) {
+        // Full-bleed atmospheric artwork backdrop matching Steam Replay per-game spotlights
+        if (artUrl != null) {
+            AsyncImage(
+                model = artUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+                alpha = if (isHovered || isPreviewPlaying) 0.56f else 0.48f,
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RecapPrimaryButton(
-                label = if (isExporting) "Menyimpan..." else "Simpan",
-                enabled = !isExporting,
-                onClick = onExport,
+        // Directional scrim: darker behind the text side so Steam-scale typography stays crisp
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = if (isOddRank) {
+                            listOf(
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.88f),
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.54f),
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.28f),
+                            )
+                        } else {
+                            listOf(
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.28f),
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.54f),
+                                EchoReplayPalette.CanvasVoid.copy(alpha = 0.88f),
+                            )
+                        },
+                    ),
+                ),
+        )
+
+        // Seamless vertical vignette blending top & bottom into CanvasVoid
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to EchoReplayPalette.CanvasVoid.copy(alpha = 0.86f),
+                            0.18f to Color.Transparent,
+                            0.64f to EchoReplayPalette.CanvasVoid.copy(alpha = 0.58f),
+                            0.90f to EchoReplayPalette.CanvasVoid.copy(alpha = 0.92f),
+                            1.0f to EchoReplayPalette.CanvasVoid,
+                        ),
+                    ),
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 56.dp, vertical = 44.dp),
+        ) {
+            // Top-left cover art preserved + Steam-sized alternating title & stats block
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Album cover ALWAYS pinned at top-left corner (no border)
+                SongArtworkThumbnail(
+                    song = song,
+                    resolvedThumbs = resolvedThumbs,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(108.dp)
+                        .clip(DesktopRadii.Button)
+                        .clickable(onClick = onOpenDetail)
+                        .pointerHoverIcon(PointerIcon.Hand),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            top = if (isOddRank) 128.dp else 36.dp,
+                            start = if (isOddRank) 0.dp else 140.dp,
+                        ),
+                    horizontalAlignment = contentAlignment,
+                ) {
+                    Text(
+                        text = song.title,
+                        color = Color.White,
+                        fontSize = 58.sp,
+                        lineHeight = 62.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-1.4).sp,
+                        textAlign = textAlign,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(shadow = titleShadow),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = song.artist,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(shadow = bodyShadow),
+                    )
+
+                    Spacer(modifier = Modifier.height(34.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(44.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        DeepDiveStatCol(
+                            value = formatPctLabel(song.sharePct),
+                            label = "dari Total Waktu",
+                            horizontalAlignment = contentAlignment,
+                            shadow = bodyShadow,
+                        )
+                        DeepDiveStatCol(
+                            value = YearlyRecapAggregator.formatIndonesianNumber(song.playCount),
+                            label = "Kali Diputar",
+                            horizontalAlignment = contentAlignment,
+                            shadow = bodyShadow,
+                        )
+                        DeepDiveStatCol(
+                            value = "${song.longestStreakDays}",
+                            label = "Hari Streak",
+                            horizontalAlignment = contentAlignment,
+                            shadow = bodyShadow,
+                        )
+                        DeepDiveStatCol(
+                            value = YearlyRecapAggregator.formatHoursMinutes(song.totalListenedMs, shortMinuteSuffix = true),
+                            label = "Total Durasi",
+                            horizontalAlignment = contentAlignment,
+                            shadow = bodyShadow,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(44.dp))
+
+            Text(
+                text = "Pertama kali diputar di bulan $firstMonthName.",
+                color = Color.White.copy(alpha = 0.86f),
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                style = LocalTextStyle.current.copy(shadow = bodyShadow),
+                modifier = Modifier.padding(start = 52.dp, bottom = 12.dp),
             )
-            RecapGhostButton(
-                label = "Putar Ulang dari Awal",
-                onClick = onRestart,
+
+            // Tall Steam-style 12-Month Playtime Bar Chart
+            SongMonthlyBarChart(
+                song = song,
+                barColor = accent,
+                chartHeight = 260.dp,
+                steamStyle = true,
+                animateTrigger = isVisible,
             )
+        }
+    }
+}
+
+@Composable
+private fun DeepDiveStatCol(
+    value: String,
+    label: String,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    shadow: Shadow? = null,
+) {
+    Column(horizontalAlignment = horizontalAlignment) {
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 38.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-0.6).sp,
+            style = LocalTextStyle.current.copy(shadow = shadow),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.82f),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            style = LocalTextStyle.current.copy(shadow = shadow),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthlyStackedSection(
+    recap: YearlyRecapData,
+    resolvedThumbs: Map<String, String>,
+    animateTrigger: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = DesktopRadii.Card,
+        color = EchoReplayPalette.SurfaceCarbon,
+        border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(36.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Text(
+                text = "Waktu Dengar per Bulan",
+                color = EchoReplayPalette.TextPrimary,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.5).sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            StackedMonthlyPlaytimeChart(
+                monthlyStats = recap.monthlyStats,
+                resolvedThumbs = resolvedThumbs,
+                animateTrigger = animateTrigger,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreakAndExplorerSection(
+    recap: YearlyRecapData,
+    resolvedThumbs: Map<String, String>,
+    streakTriggered: Boolean,
+    mode: ExplorerMode,
+    onModeChange: (ExplorerMode) -> Unit,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClickSong: (RecapSongStat) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val textMeasurer = rememberTextMeasurer()
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        // Peak Streak Spotlight Banner matching Steam Replay's calendar-grid + center-expanding ruler
+        val spotlight = recap.streakSpotlight
+        if (spotlight.days > 0 && spotlight.dominantSong != null) {
+            val dom = spotlight.dominantSong
+            val rulerProgress = remember(spotlight.days, spotlight.startDateLabel) {
+                Animatable(0f)
+            }
+            LaunchedEffect(streakTriggered, spotlight.days, spotlight.startDateLabel) {
+                if (streakTriggered) {
+                    rulerProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 1250, easing = SteamReplayEasing),
+                    )
+                }
+            }
+
+            Surface(
+                shape = DesktopRadii.Card,
+                color = Color(0xFF141106),
+                border = BorderStroke(1.dp, Color(0xFF4A3F0B)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .drawBehind {
+                            // Top-left yellow radial wash matching Echo Replay yellow theme
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFB89B0C).copy(alpha = 0.68f),
+                                        Color(0xFF665606).copy(alpha = 0.45f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.14f, size.height * 0.18f),
+                                    radius = size.width * 0.62f,
+                                ),
+                            )
+                            // Tilted calendar grid with subtle day numbers in cell corners
+                            rotate(degrees = -14f) {
+                                val cellW = 132.dp.toPx()
+                                val cellH = 98.dp.toPx()
+                                val cols = ((size.width * 2.4f) / cellW).toInt().coerceAtLeast(1)
+                                val rows = ((size.height * 2.4f) / cellH).toInt().coerceAtLeast(1)
+                                val startX = -size.width * 0.4f
+                                val startY = -size.height * 0.4f
+
+                                for (c in 0..cols) {
+                                    val x = startX + c * cellW
+                                    drawLine(
+                                        color = Color(0x14FFFFFF),
+                                        start = Offset(x, startY),
+                                        end = Offset(x, startY + rows * cellH),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                }
+                                for (r in 0..rows) {
+                                    val y = startY + r * cellH
+                                    drawLine(
+                                        color = Color(0x14FFFFFF),
+                                        start = Offset(startX, y),
+                                        end = Offset(startX + cols * cellW, y),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                }
+                                for (r in 0 until rows) {
+                                    for (c in 0 until cols) {
+                                        val dayNum = ((r * 7 + c) % 31) + 1
+                                        val measured = textMeasurer.measure(
+                                            text = dayNum.toString(),
+                                            style = TextStyle(
+                                                color = Color(0x18FFFFFF),
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                        )
+                                        val tx = startX + (c + 1) * cellW - measured.size.width - 10.dp.toPx()
+                                        val ty = startY + r * cellH + 8.dp.toPx()
+                                        drawText(
+                                            textLayoutResult = measured,
+                                            topLeft = Offset(tx, ty),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        .padding(horizontal = 48.dp, vertical = 44.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "Streak Harian Terpanjangmu: ${spotlight.days}",
+                            color = Color.White,
+                            fontSize = 31.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-0.6).sp,
+                            textAlign = TextAlign.Center,
+                        )
+
+                        Spacer(modifier = Modifier.height(26.dp))
+
+                        // Ruler / penggaris expanding from center outward to left & right
+                        val p = rulerProgress.value.coerceIn(0f, 1f)
+                        val segments = spotlight.days.coerceIn(1, 31)
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .height(22.dp),
+                        ) {
+                            if (p > 0.005f) {
+                                val midY = size.height * 0.5f
+                                val centerX = size.width * 0.5f
+                                val halfSpan = (size.width * 0.5f) * p
+                                val leftX = centerX - halfSpan
+                                val rightX = centerX + halfSpan
+                                val strokeMain = 2.5.dp.toPx()
+                                val strokeTick = 1.5.dp.toPx()
+                                val endCapHalfH = 9.dp.toPx()
+                                val tickHalfH = 5.dp.toPx()
+
+                                // Main horizontal ruler line
+                                drawLine(
+                                    color = Color.White,
+                                    start = Offset(leftX, midY),
+                                    end = Offset(rightX, midY),
+                                    strokeWidth = strokeMain,
+                                )
+
+                                // Moving outer end-caps expanding outward from center
+                                drawLine(
+                                    color = Color.White,
+                                    start = Offset(leftX, midY - endCapHalfH),
+                                    end = Offset(leftX, midY + endCapHalfH),
+                                    strokeWidth = strokeMain,
+                                )
+                                drawLine(
+                                    color = Color.White,
+                                    start = Offset(rightX, midY - endCapHalfH),
+                                    end = Offset(rightX, midY + endCapHalfH),
+                                    strokeWidth = strokeMain,
+                                )
+
+                                // Intermediate day tick marks revealed as ruler reaches them
+                                for (i in 1 until segments) {
+                                    val tickX = (i.toFloat() / segments.toFloat()) * size.width
+                                    if (tickX in (leftX + 4f)..(rightX - 4f)) {
+                                        drawLine(
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            start = Offset(tickX, midY - tickHalfH),
+                                            end = Offset(tickX, midY + tickHalfH),
+                                            strokeWidth = strokeTick,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val labelAlpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .graphicsLayer { alpha = labelAlpha },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = spotlight.startDateLabel,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = spotlight.endDateLabel,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(34.dp))
+
+                        Text(
+                            text = "Selama waktu ini, kamu paling sering memutar ${dom.title}",
+                            color = Color.White,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        SongArtworkThumbnail(
+                            song = dom,
+                            resolvedThumbs = resolvedThumbs,
+                            modifier = Modifier
+                                .size(156.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onClickSong(dom) }
+                                .pointerHoverIcon(PointerIcon.Hand),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Explorer: TIMELINE VIEW | GRID VIEW (Steam Replay 01:08 - 01:11)
+        Surface(
+            shape = DesktopRadii.Card,
+            color = EchoReplayPalette.SurfaceCarbon,
+            border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                Text(
+                    text = "Jelajahi lagu yang kamu putar tahun ini",
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.5).sp,
+                    textAlign = TextAlign.Center,
+                )
+
+                // Segmented Toggle: TIMELINE VIEW | GRID VIEW
+                Row(
+                    modifier = Modifier
+                        .clip(DesktopRadii.Button)
+                        .background(EchoReplayPalette.SurfaceObsidian)
+                        .border(1.dp, EchoReplayPalette.BorderHairline, DesktopRadii.Button)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ExplorerMode.entries.forEach { tab ->
+                        val selected = tab == mode
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (selected) EchoReplayPalette.AccentLime else Color.Transparent)
+                                .clickable { onModeChange(tab) }
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (tab == ExplorerMode.TIMELINE) Icons.Default.Timeline else Icons.Default.GridView,
+                                contentDescription = null,
+                                tint = if (selected) EchoReplayPalette.CanvasVoid else EchoReplayPalette.TextSecondary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = tab.label,
+                                color = if (selected) EchoReplayPalette.CanvasVoid else EchoReplayPalette.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = { fadeIn(tween(340, easing = SteamReplayEasing)) togetherWith fadeOut(tween(240)) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { activeMode ->
+                    when (activeMode) {
+                        ExplorerMode.TIMELINE -> ExplorerTimelineView(
+                            year = recap.year,
+                            timelineMonths = recap.timelineMonths,
+                            resolvedThumbs = resolvedThumbs,
+                            onHoverSong = onHoverSong,
+                            onClickSong = onClickSong,
+                        )
+                        ExplorerMode.GRID -> ExplorerGridView(
+                            songs = recap.allSongs,
+                            resolvedThumbs = resolvedThumbs,
+                            onHoverSong = onHoverSong,
+                            onClickSong = onClickSong,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExplorerTimelineView(
+    year: Int,
+    timelineMonths: List<TimelineMonthGroup>,
+    resolvedThumbs: Map<String, String>,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClickSong: (RecapSongStat) -> Unit,
+) {
+    if (timelineMonths.isEmpty()) {
+        Text(
+            text = "Belum ada histori bulanan untuk ditampilkan.",
+            color = EchoReplayPalette.TextMuted,
+            fontSize = 13.5.sp,
+            modifier = Modifier.padding(vertical = 24.dp),
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        timelineMonths.forEachIndexed { index, group ->
+            val isRightSide = index % 2 == 0
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+            ) {
+                // Left half
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 0.dp, bottom = 26.dp),
+                    contentAlignment = Alignment.TopEnd,
+                ) {
+                    if (!isRightSide) {
+                        TimelineMonthBranch(
+                            year = year,
+                            group = group,
+                            alignEnd = true,
+                            resolvedThumbs = resolvedThumbs,
+                            onHoverSong = onHoverSong,
+                            onClickSong = onClickSong,
+                        )
+                    }
+                }
+
+                // Center dotted vertical timeline spine
+                Canvas(
+                    modifier = Modifier
+                        .width(20.dp)
+                        .fillMaxHeight(),
+                ) {
+                    val cx = size.width * 0.5f
+                    val dotRadius = 2.dp.toPx()
+                    val step = 10.dp.toPx()
+                    var y = 6.dp.toPx()
+                    while (y < size.height) {
+                        drawCircle(
+                            color = EchoReplayPalette.AccentLime.copy(alpha = 0.72f),
+                            radius = dotRadius,
+                            center = Offset(cx, y),
+                        )
+                        y += step
+                    }
+                }
+
+                // Right half
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 0.dp, bottom = 26.dp),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    if (isRightSide) {
+                        TimelineMonthBranch(
+                            year = year,
+                            group = group,
+                            alignEnd = false,
+                            resolvedThumbs = resolvedThumbs,
+                            onHoverSong = onHoverSong,
+                            onClickSong = onClickSong,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimelineMonthBranch(
+    year: Int,
+    group: TimelineMonthGroup,
+    alignEnd: Boolean,
+    resolvedThumbs: Map<String, String>,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClickSong: (RecapSongStat) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+    ) {
+        // Month header + horizontal connector line touching the center spine
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+        ) {
+            Text(
+                text = group.fullLabel.uppercase(),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                modifier = Modifier.padding(
+                    start = if (alignEnd) 0.dp else 14.dp,
+                    end = if (alignEnd) 14.dp else 0.dp,
+                    bottom = 4.dp,
+                ),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.32f)
+                    .height(2.dp)
+                    .background(EchoReplayPalette.AccentLime.copy(alpha = 0.85f)),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (alignEnd) 0.dp else 14.dp,
+                    end = if (alignEnd) 14.dp else 0.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(
+                space = 10.dp,
+                alignment = if (alignEnd) Alignment.End else Alignment.Start,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            group.entries.forEach { entry ->
+                TimelinePosterCard(
+                    song = entry.song,
+                    badgeText = if (entry.isFirstPlayedThisYear) "PERTAMA DI $year" else null,
+                    pctText = formatPctLabel(entry.shareOfMonthPct),
+                    resolvedThumbs = resolvedThumbs,
+                    onHoverSong = onHoverSong,
+                    onClick = { onClickSong(entry.song) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun TimelinePosterCard(
+    song: RecapSongStat,
+    badgeText: String?,
+    pctText: String,
+    resolvedThumbs: Map<String, String>,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    LaunchedEffect(isHovered, song.songId) {
+        onHoverSong(song, isHovered)
+    }
+    DisposableEffect(song.songId) {
+        onDispose { onHoverSong(song, false) }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(154.dp)
+            .height(222.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(EchoReplayPalette.SurfaceObsidian)
+            .then(
+                if (isHovered) {
+                    Modifier.border(1.5.dp, EchoReplayPalette.BorderActive, RoundedCornerShape(3.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .hoverable(interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+    ) {
+        SongArtworkThumbnail(
+            song = song,
+            resolvedThumbs = resolvedThumbs,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Top yellow/lime "PERTAMA DI <YEAR>" strip matching Steam's "FIRST PLAYED IN <YEAR>"
+        if (!badgeText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(EchoReplayPalette.AccentLime)
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badgeText,
+                    color = EchoReplayPalette.CanvasVoid,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.3.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Bottom-center crisp white percentage pill matching Steam Timeline
+        Surface(
+            shape = RoundedCornerShape(3.dp),
+            color = Color.White,
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp),
+        ) {
+            Text(
+                text = pctText,
+                color = Color(0xFF101318),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExplorerGridView(
+    songs: List<RecapSongStat>,
+    resolvedThumbs: Map<String, String>,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClickSong: (RecapSongStat) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        songs.forEach { song ->
+            ExplorerSongTile(
+                song = song,
+                badgeText = if (song.rank <= 5) "TOP #${song.rank}" else null,
+                footerText = "${song.playCount}x · ${formatPctLabel(song.sharePct)}",
+                resolvedThumbs = resolvedThumbs,
+                onHoverSong = onHoverSong,
+                onClick = { onClickSong(song) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ExplorerSongTile(
+    song: RecapSongStat,
+    badgeText: String?,
+    footerText: String,
+    resolvedThumbs: Map<String, String>,
+    onHoverSong: (RecapSongStat, Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    LaunchedEffect(isHovered, song.songId) {
+        onHoverSong(song, isHovered)
+    }
+    DisposableEffect(song.songId) {
+        onDispose { onHoverSong(song, false) }
+    }
+    Column(
+        modifier = Modifier
+            .width(184.dp)
+            .clip(DesktopRadii.Button)
+            .background(EchoReplayPalette.SurfaceObsidian)
+            .border(
+                width = 1.dp,
+                color = if (isHovered) EchoReplayPalette.BorderActive else EchoReplayPalette.BorderHairline,
+                shape = DesktopRadii.Button,
+            )
+            .hoverable(interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+    ) {
+        if (!badgeText.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(18.dp),
+                    .background(EchoReplayPalette.AccentLime)
+                    .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!exportStatus.isNullOrBlank()) {
-                    Text(
-                        text = exportStatus,
-                        color = DesktopColors.Fog,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = badgeText,
+                    color = EchoReplayPalette.CanvasVoid,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
             }
         }
-    }
-}
 
-@Composable
-private fun VinylRecordDisc(
-    coverUrl: String?,
-    fallbackLetter: String,
-    rotationDeg: Float,
-    showTonearm: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val tonearmDrop = remember { Animatable(0f) }
-    LaunchedEffect(showTonearm) {
-        if (showTonearm) {
-            tonearmDrop.snapTo(0f)
-            tonearmDrop.animateTo(1f, tween(520, easing = RiseEasing))
-        } else {
-            tonearmDrop.snapTo(0f)
-        }
-    }
-
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Spinning vinyl grooves + centered album cover art
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { rotationZ = rotationDeg },
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .height(168.dp),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val radius = size.minDimension / 2f
-                drawCircle(color = Color(0xFF0A0A0B), radius = radius)
-                drawCircle(
-                    color = Color(0xFF2D2D32),
-                    radius = radius - 1.5f,
-                    style = Stroke(width = 2f),
-                )
-                for (factor in listOf(0.88f, 0.78f, 0.68f, 0.58f)) {
-                    drawCircle(
-                        color = Color(0xFF1D1D22),
-                        radius = radius * factor,
-                        style = Stroke(width = 1.2f),
-                    )
-                }
-                // Subtle vinyl sheen arc
-                drawArc(
-                    color = Color(0x26FFFFFF),
-                    startAngle = -55f,
-                    sweepAngle = 70f,
-                    useCenter = false,
-                    style = Stroke(width = 1.8f, cap = StrokeCap.Round),
-                )
-            }
-
-            // Centered Album Art Label inside the spinning vinyl
-            Box(
-                modifier = Modifier
-                    .fillMaxSize(0.47f)
-                    .clip(CircleShape)
-                    .border(BorderStroke(2.5.dp, RecapPalette.Void), CircleShape)
-                    .background(Color(0xFF1A1B1F)),
-                contentAlignment = Alignment.Center,
-            ) {
-                PortraitImageWithFallback(
-                    imageUrl = coverUrl,
-                    fallbackName = fallbackLetter,
-                    placeholderBg = RecapPalette.Lime,
-                    placeholderTextColor = RecapPalette.Void,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            // Center spindle hole
-            Box(
-                modifier = Modifier
-                    .fillMaxSize(0.07f)
-                    .clip(CircleShape)
-                    .background(RecapPalette.Void)
-                    .border(BorderStroke(1.5.dp, Color(0xB3FAF7F0)), CircleShape),
-            )
-        }
-
-        // Minimalist Tonearm swinging into place on Slide 4
-        if (showTonearm && tonearmDrop.value > 0.01f) {
-            val armAngle = -24f + 24f * tonearmDrop.value
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = tonearmDrop.value },
-            ) {
-                val pivot = Offset(size.width * 0.94f, size.height * 0.08f)
-                rotate(degrees = armAngle, pivot = pivot) {
-                    drawCircle(color = Color(0xFF23252A), radius = size.minDimension * 0.055f, center = pivot)
-                    drawCircle(color = RecapPalette.Lime, radius = size.minDimension * 0.022f, center = pivot)
-                    val elbow = Offset(size.width * 0.89f, size.height * 0.34f)
-                    val tip = Offset(size.width * 0.72f, size.height * 0.50f)
-                    drawLine(
-                        color = Color(0xFFE5E5E6),
-                        start = pivot,
-                        end = elbow,
-                        strokeWidth = size.minDimension * 0.018f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = Color(0xFFE5E5E6),
-                        start = elbow,
-                        end = tip,
-                        strokeWidth = size.minDimension * 0.018f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawCircle(color = RecapPalette.Lime, radius = size.minDimension * 0.024f, center = tip)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PortraitImageWithFallback(
-    imageUrl: String?,
-    fallbackName: String,
-    placeholderBg: Color,
-    placeholderTextColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val initial = fallbackName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "E"
-    Box(
-        modifier = modifier.background(placeholderBg),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = initial,
-            color = placeholderTextColor,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = fallbackName,
-                contentScale = ContentScale.Crop,
+            SongArtworkThumbnail(
+                song = song,
+                resolvedThumbs = resolvedThumbs,
                 modifier = Modifier.fillMaxSize(),
             )
-        }
-    }
-}
-
-@Composable
-private fun EchoEqualizerMark(
-    color: Color,
-    barWidth: Dp = 4.dp,
-    totalHeight: Dp = 18.dp,
-) {
-    Canvas(modifier = Modifier.width(barWidth * 5).height(totalHeight)) {
-        val bw = barWidth.toPx()
-        val gap = bw * 0.75f
-        val r = CornerRadius(bw / 2f, bw / 2f)
-        drawRoundRect(color, Offset(0f, size.height * 0.32f), Size(bw, size.height * 0.68f), r)
-        drawRoundRect(color, Offset(bw + gap, 0f), Size(bw, size.height), r)
-        drawRoundRect(color, Offset((bw + gap) * 2f, size.height * 0.18f), Size(bw, size.height * 0.82f), r)
-    }
-}
-
-@Composable
-private fun RecapPrimaryButton(
-    label: String,
-    trailingArrow: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = RecapPalette.Lime,
-            contentColor = RecapPalette.Void,
-            disabledContainerColor = RecapPalette.Lime.copy(alpha = 0.5f),
-            disabledContentColor = RecapPalette.Void,
-        ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val scale = if (isPressed) 0.985f else 1f
-                scaleX = scale
-                scaleY = scale
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, EchoReplayPalette.CanvasVoid.copy(alpha = 0.88f)),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(10.dp),
+            ) {
+                Text(
+                    text = song.title,
+                    color = EchoReplayPalette.TextPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = song.artist,
+                    color = EchoReplayPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            .pointerHoverIcon(PointerIcon.Hand),
-    ) {
-        Text(
-            text = label,
-            color = if (enabled) RecapPalette.Void else RecapPalette.Void.copy(alpha = 0.6f),
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        if (trailingArrow) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = if (enabled) RecapPalette.Void else RecapPalette.Void.copy(alpha = 0.6f),
-                modifier = Modifier.size(16.dp),
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(EchoReplayPalette.CanvasVoid)
+                .padding(vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = footerText,
+                color = EchoReplayPalette.TextPrimary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
-    }
-}
-
-@Composable
-private fun RecapGhostButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    OutlinedButton(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = CircleShape,
-        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = Color(0xFF141518),
-            contentColor = DesktopColors.Mist,
-        ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val scale = if (isPressed) 0.985f else 1f
-                scaleX = scale
-                scaleY = scale
-            }
-            .pointerHoverIcon(PointerIcon.Hand),
-    ) {
-        Text(
-            text = label,
-            color = DesktopColors.Paper,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
@@ -2353,10 +2693,10 @@ private fun RecapAudioControlPill(
     }
 
     Surface(
-        shape = CircleShape,
-        color = Color(0x8C18191D),
-        border = BorderStroke(1.dp, Color(0x29FFFFFF)),
-        modifier = Modifier.height(32.dp),
+        shape = DesktopRadii.Button,
+        color = EchoReplayPalette.SurfaceObsidian,
+        border = BorderStroke(1.dp, EchoReplayPalette.BorderHairline),
+        modifier = Modifier.height(34.dp),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp),
@@ -2374,7 +2714,7 @@ private fun RecapAudioControlPill(
                 Icon(
                     imageVector = icon,
                     contentDescription = if (effectiveMuted) "Bunyikan Audio (M)" else "Bisukan Audio (M)",
-                    tint = if (effectiveMuted) DesktopColors.Fog else RecapPalette.Lime,
+                    tint = if (effectiveMuted) EchoReplayPalette.TextMuted else EchoReplayPalette.AccentLime,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -2441,7 +2781,6 @@ private fun RecapVolumeSlider(
         val clamped = value.coerceIn(0f, 1f)
         val fillX = radiusPx + usableWidth * clamped
 
-        // Inactive track
         drawLine(
             color = Color(0x33FFFFFF),
             start = Offset(radiusPx, cy),
@@ -2450,10 +2789,9 @@ private fun RecapVolumeSlider(
             cap = StrokeCap.Round,
         )
 
-        // Active fill
         if (fillX > radiusPx) {
             drawLine(
-                color = if (muted) Color(0xFF6A6D75) else RecapPalette.Lime,
+                color = if (muted) Color(0xFF6A6D75) else EchoReplayPalette.AccentLime,
                 start = Offset(radiusPx, cy),
                 end = Offset(fillX, cy),
                 strokeWidth = trackHeight,
@@ -2461,106 +2799,10 @@ private fun RecapVolumeSlider(
             )
         }
 
-        // Thumb
         drawCircle(
-            color = Color(0xFFFAF7F0),
+            color = EchoReplayPalette.TextPrimary,
             radius = radiusPx,
             center = Offset(fillX, cy),
         )
-    }
-}
-
-@Composable
-private fun RecapControlChip(
-    label: String,
-    highlighted: Boolean = false,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (highlighted) Color(0x24E4F222) else Color(0x8C18191D),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (highlighted) Color(0x8CE4F222) else Color(0x29FFFFFF),
-        ),
-        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (highlighted) RecapPalette.Lime else DesktopColors.Mist,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
-            Text(
-                text = label,
-                color = if (highlighted) RecapPalette.Lime else DesktopColors.Mist,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecapControlIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Color(0x8C18191D),
-        border = BorderStroke(1.dp, Color(0x29FFFFFF)),
-        modifier = Modifier
-            .size(32.dp)
-            .pointerHoverIcon(PointerIcon.Hand),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = DesktopColors.Mist,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun OuterNavCircleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        color = Color(0x9E16171A),
-        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
-        modifier = Modifier
-            .size(44.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.28f }
-            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp),
-            )
-        }
     }
 }

@@ -6,7 +6,7 @@ import com.metrolist.desktop.recap.ListeningPlayEvent
 import com.metrolist.desktop.recap.ListeningSessionTracker
 import com.metrolist.desktop.recap.RecapAudioController
 import com.metrolist.desktop.recap.RecapPosterExporter
-import com.metrolist.desktop.recap.RecapSampleData
+import com.metrolist.desktop.recap.RecapPosterFormat
 import com.metrolist.desktop.recap.RecapSchedule
 import com.metrolist.desktop.recap.YearlyRecapAggregator
 import java.io.ByteArrayInputStream
@@ -186,7 +186,6 @@ class ListeningHistoryAndRecapTest {
 
         val recap = YearlyRecapAggregator.aggregate(2026, events, zoneId = wib)
 
-        assertFalse(recap.isSampleData)
         assertEquals(6, recap.totalPlays)
         assertEquals(145, recap.totalMinutes)
         assertEquals(4, recap.activeDays)
@@ -221,10 +220,19 @@ class ListeningHistoryAndRecapTest {
     @Test
     fun testRecapPosterExporterGeneratesValid1080x1920Png() = runBlocking {
         val outDir = tempFolder.newFolder("poster_export")
-        val sample = RecapSampleData.createSample(2026)
+        val wib = ZoneId.of("Asia/Jakarta")
+        val ts = ZonedDateTime.of(2026, 11, 14, 22, 0, 0, 0, wib).toInstant().toEpochMilli()
+        val recap = YearlyRecapAggregator.aggregate(
+            year = 2026,
+            events = listOf(
+                ListeningPlayEvent("s1", "Cincin", "Hindia", listenedMs = 30 * 60_000L, playedAtEpochMs = ts),
+                ListeningPlayEvent("s2", "Backburner", "NIKI", listenedMs = 20 * 60_000L, playedAtEpochMs = ts + 60_000L),
+            ),
+            zoneId = wib,
+        )
 
         val result = RecapPosterExporter.exportPosterPng(
-            recap = sample,
+            recap = recap,
             outputDir = outDir,
             resolvedTopSongThumbUrl = null,
         )
@@ -366,22 +374,96 @@ class ListeningHistoryAndRecapTest {
 
     @Test
     fun testRecapScheduleVisibilityAndYearlyAutoShow() = runBlocking {
-        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 1, 1), forceOverride = false))
-        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 6), forceOverride = false))
-        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 19), forceOverride = false))
-        assertTrue(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 20), forceOverride = false))
-        assertTrue(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 31), forceOverride = false))
-        assertTrue(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 6), forceOverride = true))
+        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 1, 1)))
+        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 6)))
+        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 17)))
+        assertFalse(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 19)))
+        assertTrue(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 20)))
+        assertTrue(RecapSchedule.isRecapAvailable(LocalDate.of(2026, 12, 31)))
 
-        assertFalse(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2026, 12, 19), lastAutoShownYear = null, forceOverride = false))
-        assertTrue(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2026, 12, 20), lastAutoShownYear = null, forceOverride = false))
-        assertFalse(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2026, 12, 21), lastAutoShownYear = 2026, forceOverride = false))
-        assertTrue(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2027, 12, 20), lastAutoShownYear = 2026, forceOverride = false))
+        assertFalse(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2026, 12, 19), lastAutoShownYear = null))
+        assertTrue(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2026, 12, 20), lastAutoShownYear = null))
+        assertFalse(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2026, 12, 21), lastAutoShownYear = 2026))
+        assertTrue(RecapSchedule.shouldAutoShowRecap(LocalDate.of(2027, 12, 20), lastAutoShownYear = 2026))
 
         val dir = tempFolder.newFolder("recap_schedule_state_test")
         val store = ListeningHistoryStore(storageDir = dir, zoneId = ZoneId.of("UTC"))
         assertNull(store.getLastAutoShownYear())
         store.markAutoShownYear(2026)
         assertEquals(2026, store.getLastAutoShownYear())
+    }
+
+    @Test
+    fun testSteamReplayExtendedMetricsStackedMonthsAndAllPosterFormats() = runBlocking {
+        val wib = ZoneId.of("Asia/Jakarta")
+        fun epoch(month: Int, day: Int, hour: Int): Long =
+            ZonedDateTime.of(2026, month, day, hour, 15, 0, 0, wib).toInstant().toEpochMilli()
+
+        val events = listOf(
+            ListeningPlayEvent("s1", "Cincin", "Hindia", listenedMs = 30 * 60_000L, playedAtEpochMs = epoch(11, 14, 22)),
+            ListeningPlayEvent("s1", "Cincin", "Hindia", listenedMs = 20 * 60_000L, playedAtEpochMs = epoch(11, 14, 23)),
+            ListeningPlayEvent("s2", "Backburner", "NIKI", listenedMs = 20 * 60_000L, playedAtEpochMs = epoch(11, 14, 21)),
+            ListeningPlayEvent("s1", "Cincin", "Hindia", listenedMs = 15 * 60_000L, playedAtEpochMs = epoch(11, 15, 22)),
+            ListeningPlayEvent("s3", "Nina", ".Feast", listenedMs = 25 * 60_000L, playedAtEpochMs = epoch(11, 16, 23)),
+            ListeningPlayEvent("s2", "Backburner", "NIKI", listenedMs = 35 * 60_000L, playedAtEpochMs = epoch(2, 5, 19)),
+        )
+
+        val recap = YearlyRecapAggregator.aggregate(2026, events, zoneId = wib)
+
+        // Per-song 12-month breakdowns & first played month
+        val cincin = recap.topSongs[0]
+        assertEquals(10, cincin.firstPlayedMonthIndex) // November (0-indexed)
+        assertEquals(65 * 60_000L, cincin.monthlyMs[10])
+        assertEquals(0L, cincin.monthlyMs[1])
+        assertTrue(cincin.sharePct > 44f)
+
+        val backburner = recap.topSongs[1]
+        assertEquals(1, backburner.firstPlayedMonthIndex) // February
+        assertEquals(35 * 60_000L, backburner.monthlyMs[1])
+        assertEquals(20 * 60_000L, backburner.monthlyMs[10])
+
+        // Stacked monthly slices for November
+        val novStat = recap.monthlyStats[10]
+        assertEquals(3, novStat.songSlices.size)
+        assertEquals("Cincin", novStat.songSlices[0].title)
+
+        // Play pattern donut slices (core >=3x, regular ==2x, explore ==1x)
+        assertEquals(3, recap.playPatternSlices.size)
+        assertEquals("core", recap.playPatternSlices[0].key)
+        assertEquals(1, recap.playPatternSlices[0].songCount)
+        assertEquals(1, recap.playPatternSlices[1].songCount)
+        assertEquals(1, recap.playPatternSlices[2].songCount)
+
+        // 4-axis time of day radar distribution
+        assertEquals(83, recap.timeOfDay.nightPct)
+        assertEquals(17, recap.timeOfDay.eveningPct)
+        assertEquals(0, recap.timeOfDay.morningPct)
+
+        // Streak spotlight
+        assertEquals(3, recap.streakSpotlight.days)
+        assertEquals("14 Nov", recap.streakSpotlight.startDateLabel)
+        assertEquals("16 Nov", recap.streakSpotlight.endDateLabel)
+        assertEquals("Cincin", recap.streakSpotlight.dominantSong?.title)
+
+        // Timeline groups (Feb + Nov)
+        assertEquals(2, recap.timelineMonths.size)
+        assertEquals("Februari", recap.timelineMonths[0].fullLabel)
+        assertEquals("November", recap.timelineMonths[1].fullLabel)
+
+        // All 3 Steam Share Poster Formats (Square, Wide, Tall)
+        val outDir = tempFolder.newFolder("poster_formats_test")
+        for (format in RecapPosterFormat.entries) {
+            val res = RecapPosterExporter.exportPosterPng(
+                recap = recap,
+                format = format,
+                outputDir = outDir,
+            )
+            assertTrue("Format ${format.label} export must succeed", res.isSuccess)
+            val file = res.getOrThrow()
+            val img = ImageIO.read(file)
+            assertNotNull(img)
+            assertEquals(format.width, img.width)
+            assertEquals(format.height, img.height)
+        }
     }
 }
